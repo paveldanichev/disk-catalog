@@ -1,0 +1,265 @@
+package com.pd.diskcatalog.ui;
+
+import com.pd.diskcatalog.model.DiffStatus;
+import com.pd.diskcatalog.model.FileEntry;
+import com.pd.diskcatalog.model.FileInfo;
+import com.pd.diskcatalog.model.FolderNode;
+
+import javax.swing.table.AbstractTableModel;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The "Details" view of one folder: its sub-folders, then its files. Sorting is done here rather
+ * than by a row sorter so that folders stay above files in both directions, as in Explorer.
+ */
+final class DetailsTableModel extends AbstractTableModel {
+
+    /** The columns; which of them are used depends on whether a comparison is shown. */
+    enum Column {
+        NAME("Name", 280),
+        CHANGE("Change", 150),
+        SIZE("Size", 90),
+        SIZE_1("Size (1st)", 90),
+        SIZE_2("Size (2nd)", 90),
+        MODIFIED("Date modified", 140),
+        MODIFIED_1("Modified (1st)", 140),
+        MODIFIED_2("Modified (2nd)", 140),
+        TYPE("Type", 110),
+        ITEMS("Files", 70),
+        SHA256("SHA-256", 470),
+        SHA256_1("SHA-256 (1st)", 470),
+        SHA256_2("SHA-256 (2nd)", 470);
+
+        final String title;
+        final int width;
+
+        Column(String title, int width) {
+            this.title = title;
+            this.width = width;
+        }
+
+        boolean isRightAligned() {
+            return this == SIZE || this == SIZE_1 || this == SIZE_2 || this == ITEMS;
+        }
+    }
+
+    static final List<Column> BROWSE_COLUMNS = List.of(
+            Column.NAME, Column.SIZE, Column.MODIFIED, Column.TYPE, Column.ITEMS, Column.SHA256);
+    static final List<Column> COMPARE_COLUMNS = List.of(
+            Column.NAME, Column.CHANGE, Column.SIZE_1, Column.SIZE_2, Column.MODIFIED_1, Column.MODIFIED_2,
+            Column.TYPE, Column.ITEMS, Column.SHA256_1, Column.SHA256_2);
+
+    private List<Column> columns = BROWSE_COLUMNS;
+    private final List<Object> rows = new ArrayList<>();
+    private FolderNode folder;
+    private Set<DiffStatus> shown;
+    private int sortColumn = 0;
+    private boolean ascending = true;
+
+    List<Column> columns() {
+        return columns;
+    }
+
+    /** Switches between the browse and the comparison columns. */
+    void setColumns(List<Column> columns) {
+        if (this.columns.equals(columns)) return;
+        this.columns = columns;
+        sortColumn = 0;
+        ascending = true;
+        fireTableStructureChanged();
+    }
+
+    /** Shows the visible content of folder (nothing for null). */
+    void setFolder(FolderNode folder, Set<DiffStatus> shown) {
+        this.folder = folder;
+        this.shown = shown;
+        rows.clear();
+        if (folder != null) {
+            rows.addAll(folder.visibleFolders(shown));
+            rows.addAll(folder.visibleFiles(shown));
+            sortRows();
+        }
+        fireTableDataChanged();
+    }
+
+    FolderNode folder() {
+        return folder;
+    }
+
+    Set<DiffStatus> shown() {
+        return shown;
+    }
+
+    Object rowAt(int row) {
+        return rows.get(row);
+    }
+
+    int indexOf(Object value) {
+        return rows.indexOf(value);
+    }
+
+    int sortColumn() {
+        return sortColumn;
+    }
+
+    boolean isAscending() {
+        return ascending;
+    }
+
+    /** Sorts by the column, or reverses the order when it is already the sort column. */
+    void sortBy(int column) {
+        if (column == sortColumn) {
+            ascending = !ascending;
+        } else {
+            sortColumn = column;
+            ascending = true;
+        }
+        sortRows();
+        fireTableDataChanged();
+    }
+
+    private void sortRows() {
+        Column c = columns.get(sortColumn);
+        Comparator<Object> byColumn = (a, b) -> compareValues(sortKey(a, c), sortKey(b, c));
+        Comparator<Object> byName = (a, b) -> FolderNode.NAME_ORDER.compare(name(a), name(b));
+        Comparator<Object> order = byColumn.thenComparing(byName);
+        if (!ascending) order = order.reversed();
+        Comparator<Object> foldersFirst = Comparator.comparingInt(o -> o instanceof FolderNode ? 0 : 1);
+        rows.sort(foldersFirst.thenComparing(order));
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static int compareValues(Object a, Object b) {
+        if (a == null && b == null) return 0;
+        if (a == null) return 1; // unknown values last
+        if (b == null) return -1;
+        if (a instanceof String sa && b instanceof String sb) return FolderNode.NAME_ORDER.compare(sa, sb);
+        return ((Comparable) a).compareTo(b);
+    }
+
+    static String name(Object row) {
+        return row instanceof FolderNode f ? f.name() : ((FileEntry) row).name();
+    }
+
+    /** The value a column sorts by. */
+    private Object sortKey(Object row, Column c) {
+        if (row instanceof FolderNode f) {
+            return switch (c) {
+                case NAME -> f.name();
+                case SIZE, SIZE_1, SIZE_2 -> f.totalSize(shown);
+                case ITEMS -> (long) f.totalFiles(shown);
+                case CHANGE -> changeSortKey(f);
+                default -> null;
+            };
+        }
+        FileEntry e = (FileEntry) row;
+        return switch (c) {
+            case NAME -> e.name();
+            case CHANGE -> e.status() == null ? null : e.status().ordinal();
+            case SIZE -> e.current().size();
+            case SIZE_1 -> e.first() == null ? null : e.first().size();
+            case SIZE_2 -> e.second() == null ? null : e.second().size();
+            case MODIFIED -> e.current().modified();
+            case MODIFIED_1 -> e.first() == null ? null : e.first().modified();
+            case MODIFIED_2 -> e.second() == null ? null : e.second().modified();
+            case TYPE -> typeName(e);
+            case ITEMS -> null;
+            case SHA256 -> e.current().sha256();
+            case SHA256_1 -> e.first() == null ? null : e.first().sha256();
+            case SHA256_2 -> e.second() == null ? null : e.second().sha256();
+        };
+    }
+
+    private static Integer changeSortKey(FolderNode f) {
+        return f.hasChanges() ? 0 : 1;
+    }
+
+    @Override
+    public int getRowCount() {
+        return rows.size();
+    }
+
+    @Override
+    public int getColumnCount() {
+        return columns.size();
+    }
+
+    @Override
+    public String getColumnName(int column) {
+        return columns.get(column).title;
+    }
+
+    @Override
+    public Class<?> getColumnClass(int columnIndex) {
+        return Object.class;
+    }
+
+    /** The text of a cell (the renderer adds icons and colours). */
+    @Override
+    public Object getValueAt(int rowIndex, int columnIndex) {
+        Object row = rows.get(rowIndex);
+        Column c = columns.get(columnIndex);
+        if (row instanceof FolderNode f) return folderText(f, c);
+        return fileText((FileEntry) row, c);
+    }
+
+    private String folderText(FolderNode f, Column c) {
+        return switch (c) {
+            case NAME -> f.name();
+            case TYPE -> "File folder";
+            case SIZE -> Formats.size(f.totalSize(shown));
+            case ITEMS -> Formats.count(f.totalFiles(shown));
+            case CHANGE -> changeSummary(f);
+            default -> "";
+        };
+    }
+
+    /** E.g. "3 added, 1 removed" for the shown changes below the folder. */
+    private String changeSummary(FolderNode f) {
+        StringBuilder sb = new StringBuilder();
+        for (DiffStatus s : DiffStatus.values()) {
+            if (s == DiffStatus.UNCHANGED || (shown != null && !shown.contains(s))) continue;
+            int n = f.totalFiles(s);
+            if (n == 0) continue;
+            if (!sb.isEmpty()) sb.append(", ");
+            sb.append(Formats.count(n)).append(' ').append(s.label().toLowerCase(java.util.Locale.ROOT));
+        }
+        return sb.toString();
+    }
+
+    private static String fileText(FileEntry e, Column c) {
+        return switch (c) {
+            case NAME -> e.name();
+            case CHANGE -> e.status() == null ? "" : e.status().label();
+            case SIZE -> sizeText(e.current());
+            case SIZE_1 -> sizeText(e.first());
+            case SIZE_2 -> sizeText(e.second());
+            case MODIFIED -> timeText(e.current());
+            case MODIFIED_1 -> timeText(e.first());
+            case MODIFIED_2 -> timeText(e.second());
+            case TYPE -> typeName(e);
+            case ITEMS -> "";
+            case SHA256 -> e.current().sha256();
+            case SHA256_1 -> e.first() == null ? "" : e.first().sha256();
+            case SHA256_2 -> e.second() == null ? "" : e.second().sha256();
+        };
+    }
+
+    private static String sizeText(FileInfo info) {
+        return info == null || info.size() == null ? "" : Formats.size(info.size());
+    }
+
+    private static String timeText(FileInfo info) {
+        if (info == null) return "";
+        Instant t = info.modified();
+        return t == null ? "" : Formats.dateTime(t);
+    }
+
+    static String typeName(FileEntry e) {
+        return e.extension().isEmpty() ? "File" : e.extension().toUpperCase(java.util.Locale.ROOT) + " File";
+    }
+}

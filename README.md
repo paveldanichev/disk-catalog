@@ -1,0 +1,59 @@
+# Disk Catalog
+
+A Swing desktop app (Java 21) that creates CSV catalogs of folder trees, browses a catalog like
+Windows Explorer, and compares two catalogs.
+
+## Build
+
+```bash
+mvn clean package
+```
+
+This produces the executable uber jar `target/disk-catalog-1.0.jar`.
+
+## Run
+
+GUI:
+
+```bash
+java -jar target/disk-catalog-1.0.jar
+```
+
+Command line (with arguments, the jar runs the `FolderToCsv` tool instead of the GUI):
+
+```bash
+java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <rootFolder> <outputCsv>
+```
+
+## Features
+
+- **Create Catalog** (Ctrl+N): lists every file below a folder into a CSV with
+  `path,name,extension,size,modified,sha256`. Modes: full (with SHA-256), without hashes
+  (`--nohash`), continue/update an existing CSV reusing unchanged hashes (`--continue`), and
+  retry only the rows with missing data (`--retry`). The CSV is proposed in the Documents folder (or
+  the working folder if there is none) as `<folder>_catalog.csv`, e.g. `Photos_catalog.csv`, or
+  `C_catalog.csv` for the whole drive `C:\`. A progress dialog shows bytes and files done,
+  the current file, the time left and the tool's output, and can cancel the run. A cancelled run
+  stops like an interrupted one: run Continue later to complete it.
+- **Open Catalog** (Ctrl+O): folder tree on the left, Explorer-style details (name, size, date
+  modified, type, number of files, SHA-256) on the right. Back/Forward/Up, an editable address bar,
+  sortable columns (folders stay on top), and a context menu to copy names, paths and hashes.
+- **Compare Catalogs** (Ctrl+D): loads a first (older) and a second (newer) catalog. The toolbar
+  toggles **Removed**, **Added**, **Modified** and **Unchanged** choose what the explorer shows; they
+  can be combined. Every file carries a badge for its change, folders with changes are marked, and
+  the table shows both sides' size, time and hash. A file in both catalogs is modified according to
+  either **path + hash** or **path + size + modification time**, switchable at any time. Rows with no
+  hash are compared by size and time.
+- **Base folders**: each catalog of a comparison can be narrowed to one of its folders (typed, or
+  chosen from the catalog's folder tree with *Choose…*). Only the files below it are compared, with
+  paths relative to it, so e.g. `/Photos` of one disk can be compared with `/Backup/Photos` of
+  another. The toolbar buttons right of *Modified by* (and the View menu) change the base folders of
+  the open comparison without reading the CSV files again.
+- Drop one CSV on the window to open it, or two to compare them.
+
+For catalogs with millions of files, give the JVM more memory, e.g. `java -Xmx4g -jar ...`.
+
+## Origin
+
+`FolderToCsv` and its tests were copied from `pd-commons` (`com.pd.utils`). They now live in
+`com.pd.diskcatalog.core`, with a progress/cancellation `Listener` added for the GUI.
