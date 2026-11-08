@@ -153,6 +153,7 @@ final class DetailsTableModel extends AbstractTableModel {
                 case SIZE, SIZE_1, SIZE_2 -> f.totalSize(shown);
                 case ITEMS -> (long) f.totalFiles(shown);
                 case CHANGE -> changeSortKey(f);
+                case MODIFIED, MODIFIED_1, MODIFIED_2 -> folderModified(f, c);
                 default -> null;
             };
         }
@@ -174,8 +175,9 @@ final class DetailsTableModel extends AbstractTableModel {
         };
     }
 
+    /** Like the files: new folders, removed ones, mixed changes, then unchanged ones. */
     private static Integer changeSortKey(FolderNode f) {
-        return f.hasChanges() ? 0 : 1;
+        return f.status() == null ? null : f.status().ordinal();
     }
 
     @Override
@@ -214,7 +216,24 @@ final class DetailsTableModel extends AbstractTableModel {
             case SIZE -> Formats.size(f.totalSize(shown));
             case ITEMS -> Formats.count(f.totalFiles(shown));
             case CHANGE -> changeSummary(f);
+            case MODIFIED, MODIFIED_1, MODIFIED_2 -> {
+                Instant t = folderModified(f, c);
+                yield t == null ? "" : Formats.dateTime(t);
+            }
             default -> "";
+        };
+    }
+
+    /**
+     * A folder's time in a Modified column: the newest time of the files below it, of the shown
+     * files on that side in a comparison; null when there is none.
+     */
+    Instant folderModified(FolderNode f, Column c) {
+        return switch (c) {
+            case MODIFIED -> shown == null ? f.latestModified() : f.latestModified(shown, true);
+            case MODIFIED_1 -> f.latestModified(shown, false);
+            case MODIFIED_2 -> f.latestModified(shown, true);
+            default -> null;
         };
     }
 

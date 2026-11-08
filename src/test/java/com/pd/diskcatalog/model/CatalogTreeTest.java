@@ -66,6 +66,23 @@ class CatalogTreeTest {
     }
 
     @Test
+    void aFolderIsModifiedWhenTheNewestFileBelowItWas() {
+        CatalogTree t = CatalogTree.of("list.csv", List.of(
+                row("a.txt", "10", "2024-01-01T00:00:00Z", H1),
+                row("photos/2024/x.jpg", "100", "2024-03-05T10:00:00Z", H2),
+                row("photos/2024/y.jpg", "200", "2024-01-03T00:00:00Z", H2),
+                row("photos/z.png", "5", "2024-02-04T00:00:00Z", H1),
+                row("photos/broken.png", "", "", ""),        // unreadable: no time
+                row("empty/unreadable.bin", "", "", "")));
+
+        assertEquals(Instant.parse("2024-03-05T10:00:00Z"), t.root().latestModified());
+        assertEquals(Instant.parse("2024-03-05T10:00:00Z"), t.folderAt("photos").latestModified(),
+                "a sub-folder's newer file counts for the folder");
+        assertEquals(Instant.parse("2024-03-05T10:00:00Z"), t.folderAt("photos/2024").latestModified());
+        assertNull(t.folderAt("empty").latestModified(), "no file with a time");
+    }
+
+    @Test
     void foldersAreOrderedLikeExplorer() {
         CatalogTree t = CatalogTree.of("c", List.of(
                 row("b/1", "1", "", ""), row("A/1", "1", "", ""), row("a/1", "1", "", ""), row("C/1", "1", "", "")));

@@ -1069,7 +1069,7 @@ public final class MainFrame extends JFrame {
         }
     }
 
-    /** Folder icons and names in the tree, with a dot on folders that hold changes. */
+    /** Folder icons and names in the tree, with a dot for the folder's change in a comparison. */
     private final class FolderRenderer extends DefaultTreeCellRenderer {
         @Override
         public Component getTreeCellRendererComponent(JTree t, Object value, boolean sel, boolean expanded,
@@ -1077,9 +1077,11 @@ public final class MainFrame extends JFrame {
             super.getTreeCellRendererComponent(t, value, sel, expanded, leaf, row, hasFocus);
             if (value instanceof FolderNode f) {
                 boolean cmp = catalog != null && catalog.isComparison();
-                setIcon(cmp && f.hasChanges() ? Icons.folderWithChanges() : Icons.folder());
+                DiffStatus status = cmp ? f.status() : null;
+                setIcon(Icons.folder(status));
                 setText(f.name());
-                setToolTipText(null);
+                String text = Icons.folderStatusText(status);
+                setToolTipText(text.isEmpty() || status == DiffStatus.UNCHANGED ? null : text);
             }
             return this;
         }
@@ -1106,10 +1108,16 @@ public final class MainFrame extends JFrame {
 
             if (item instanceof FolderNode f) {
                 if (c == DetailsTableModel.Column.NAME) {
-                    setIcon(cmp && f.hasChanges() ? Icons.folderWithChanges() : Icons.folder());
-                    setToolTipText("/" + f.path());
+                    DiffStatus status = cmp ? f.status() : null;
+                    setIcon(Icons.folder(status));
+                    String text = Icons.folderStatusText(status);
+                    setToolTipText("/" + f.path() + (text.isEmpty() ? "" : " — " + text));
                 }
                 if (c == DetailsTableModel.Column.SIZE) setToolTipText(Formats.exactSize(f.totalSize(shown())));
+                if (value instanceof String str && !str.isEmpty() && (c == DetailsTableModel.Column.MODIFIED
+                        || c == DetailsTableModel.Column.MODIFIED_1 || c == DetailsTableModel.Column.MODIFIED_2)) {
+                    setToolTipText("Newest modification of the files in this folder");
+                }
             } else {
                 FileEntry e = (FileEntry) item;
                 DiffStatus s = e.status();

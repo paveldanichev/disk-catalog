@@ -2,6 +2,7 @@ package com.pd.diskcatalog.model;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +108,66 @@ class CatalogDiffTest {
         assertFalse(t.folderAt("docs").folder("new").totalFiles(UNCHANGED) > 0);
         assertEquals(9 + 1, docs.totalSize(EnumSet.of(ADDED, UNCHANGED)));
         assertEquals(7, t.folderAt("old").totalSize(EnumSet.of(REMOVED)), "removed files count with their old size");
+    }
+
+    @Test
+    void aFolderIsNewRemovedMixedOrUnchanged() {
+        List<String[]> first = List.of(
+                row("gone/a.txt", "1", T1, H1),
+                row("gone/deep/b.txt", "1", T1, H1),
+                row("same/c.txt", "1", T1, H1),
+                row("edited/d.txt", "1", T1, H1),
+                row("mixed/e.txt", "1", T1, H1),
+                row("mixed/kept.txt", "1", T1, H1));
+        List<String[]> second = List.of(
+                row("new/a.txt", "1", T1, H1),
+                row("new/deep/b.txt", "1", T1, H1),
+                row("same/c.txt", "1", T1, H1),
+                row("edited/d.txt", "2", T2, H2),
+                row("mixed/kept.txt", "1", T1, H1),
+                row("mixed/f.txt", "1", T1, H1));
+
+        CatalogTree t = CatalogTree.compare("1", first, "2", second, ModifiedCriterion.HASH);
+
+        assertEquals(ADDED, t.folderAt("new").status(), "every file below it is new");
+        assertEquals(ADDED, t.folderAt("new/deep").status());
+        assertEquals(REMOVED, t.folderAt("gone").status(), "every file below it is gone");
+        assertEquals(UNCHANGED, t.folderAt("same").status());
+        assertEquals(MODIFIED, t.folderAt("edited").status(), "changed files, but the folder is in both");
+        assertEquals(MODIFIED, t.folderAt("mixed").status(), "a removed, an added and an unchanged file");
+        assertEquals(MODIFIED, t.root().status());
+        assertNull(CatalogTree.of("1", first).folderAt("gone").status(), "no status outside a comparison");
+    }
+
+    @Test
+    void foldersKeepTheNewestTimeOfEachSidePerStatus() {
+        String t3 = "2024-09-01T00:00:00Z";
+        List<String[]> first = List.of(
+                row("d/same.txt", "1", T1, H1),
+                row("d/gone.txt", "1", T2, H1),
+                row("d/sub/touched.txt", "1", T1, H1));
+        List<String[]> second = List.of(
+                row("d/same.txt", "1", T1, H1),
+                row("d/sub/touched.txt", "1", t3, H1),   // newer time, same hash
+                row("d/new.txt", "1", T2, H2));
+
+        CatalogTree t = CatalogTree.compare("1", first, "2", second, ModifiedCriterion.HASH);
+        FolderNode d = t.folderAt("d");
+
+        assertEquals(Instant.parse(T2), d.latestModified(null, false));
+        assertEquals(Instant.parse(t3), d.latestModified(null, true), "from the sub-folder");
+        assertEquals(Instant.parse(t3), d.latestModified(), "the newest side");
+        // Only the shown files count, like the sizes.
+        assertEquals(Instant.parse(T1), d.latestModified(EnumSet.of(UNCHANGED), false));
+        assertEquals(Instant.parse(T2), d.latestModified(EnumSet.of(ADDED), true));
+        assertNull(d.latestModified(EnumSet.of(REMOVED), true), "a removed file has no second side");
+        assertNull(d.latestModified(EnumSet.of(MODIFIED), true), "by hash, touched.txt is unchanged");
+        assertNull(d.latestModified(EnumSet.noneOf(DiffStatus.class), true));
+
+        // By size and time touched.txt is modified: the folder times follow its new status.
+        t.setCriterion(ModifiedCriterion.SIZE_AND_TIME);
+        assertEquals(Instant.parse(t3), d.latestModified(EnumSet.of(MODIFIED), true));
+        assertEquals(Instant.parse(T1), d.latestModified(EnumSet.of(UNCHANGED), true));
     }
 
     @Test

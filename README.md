@@ -36,11 +36,14 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   the current file, the time left and the tool's output, and can cancel the run. A cancelled run
   stops like an interrupted one: run Continue later to complete it.
 - **Open Catalog** (Ctrl+O): folder tree on the left, Explorer-style details (name, size, date
-  modified, type, number of files, SHA-256) on the right. Back/Forward/Up, an editable address bar,
+  modified, type, number of files, SHA-256) on the right. A folder's size, file count and date
+  modified (the newest of the files below it) cover everything below it. Back/Forward/Up, an editable address bar,
   sortable columns (folders stay on top), and a context menu to copy names, paths and hashes.
 - **Compare Catalogs** (Ctrl+D): loads a first (older) and a second (newer) catalog. The toolbar
   toggles **Removed**, **Added**, **Modified** and **Unchanged** choose what the explorer shows; they
-  can be combined. Every file carries a badge for its change, folders with changes are marked, and
+  can be combined. Every file carries a badge for its change. A folder gets a green dot when it is
+  new (only in the second catalog), a red dot when it was removed (only in the first), and a half
+  green, half red dot for a mix of changes inside. And
   the table shows both sides' size, time and hash. A file in both catalogs is modified according to
   either **path + hash** or **path + size + modification time**, switchable at any time. Rows with no
   hash are compared by size and time.

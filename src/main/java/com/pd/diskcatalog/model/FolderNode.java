@@ -1,8 +1,11 @@
 package com.pd.diskcatalog.model;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
@@ -33,6 +36,10 @@ public final class FolderNode {
     private final long[] sizeByStatus = new long[STATUSES];
     private int countedFiles;
     private long countedSize;
+    /** The newest modification time below this folder; per status and side in a comparison. */
+    private Instant latestModified;
+    private final Instant[] latestFirstByStatus = new Instant[STATUSES];
+    private final Instant[] latestSecondByStatus = new Instant[STATUSES];
 
     FolderNode(String name, FolderNode parent) {
         this.name = name;
@@ -108,6 +115,34 @@ public final class FolderNode {
         return n;
     }
 
+    /**
+     * The newest modification time of the files below this folder, at any depth (the newest side
+     * in a comparison); null when no file has one. A catalog lists no folder times, so this is
+     * what the folder's "Date modified" shows.
+     */
+    public Instant latestModified() {
+        return latestModified;
+    }
+
+    /**
+     * The newest modification time on one side of a comparison, of the files below this folder
+     * whose status is in shown (every status when shown is null); null when there is none.
+     */
+    public Instant latestModified(Set<DiffStatus> shown, boolean secondSide) {
+        Instant[] byStatus = secondSide ? latestSecondByStatus : latestFirstByStatus;
+        Instant latest = null;
+        for (DiffStatus s : shown == null ? EnumSet.allOf(DiffStatus.class) : shown) {
+            latest = later(latest, byStatus[s.ordinal()]);
+        }
+        return latest;
+    }
+
+    private static Instant later(Instant a, Instant b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return b.isAfter(a) ? b : a;
+    }
+
     /** Whether something below this folder is shown; always true when shown is null. */
     public boolean isVisible(Set<DiffStatus> shown) {
         return shown == null || totalFiles(shown) > 0;
@@ -116,6 +151,21 @@ public final class FolderNode {
     /** Whether a file below this folder is not unchanged (comparisons only). */
     public boolean hasChanges() {
         return totalFiles - filesByStatus[DiffStatus.UNCHANGED.ordinal()] > 0;
+    }
+
+    /**
+     * How the folder changed between the two catalogs: ADDED when every file below it was added
+     * (the folder is new in the second catalog), REMOVED when every file was removed (it is gone),
+     * MODIFIED for any other mix of changes, UNCHANGED when nothing below it changed. Null outside
+     * a comparison.
+     */
+    public DiffStatus status() {
+        int known = 0;
+        for (int n : filesByStatus) known += n;
+        if (known == 0) return null;
+        if (filesByStatus[DiffStatus.ADDED.ordinal()] == totalFiles) return DiffStatus.ADDED;
+        if (filesByStatus[DiffStatus.REMOVED.ordinal()] == totalFiles) return DiffStatus.REMOVED;
+        return hasChanges() ? DiffStatus.MODIFIED : DiffStatus.UNCHANGED;
     }
 
     /** The sub-folders that are visible for shown (all when shown is null). */
@@ -148,25 +198,32 @@ public final class FolderNode {
         files.add(file);
     }
 
-    /** Recomputes the totals of this folder and everything below it. */
     /** Counts a file directly in this folder without keeping an entry for it (folder-only trees). */
     void countFile(long size) {
         countedFiles++;
         countedSize += size;
     }
 
+    /** Recomputes the totals of this folder and everything below it. */
     void recompute() {
         totalSize = countedSize;
         totalFiles = files.size() + countedFiles;
         totalFolders = folders.size();
-        java.util.Arrays.fill(filesByStatus, 0);
-        java.util.Arrays.fill(sizeByStatus, 0);
+        Arrays.fill(filesByStatus, 0);
+        Arrays.fill(sizeByStatus, 0);
+        latestModified = null;
+        Arrays.fill(latestFirstByStatus, null);
+        Arrays.fill(latestSecondByStatus, null);
         for (FileEntry f : files) {
             long size = f.current().sizeOrZero();
             totalSize += size;
+            latestModified = later(latestModified, f.current().modified());
             if (f.status() != null) {
-                filesByStatus[f.status().ordinal()]++;
-                sizeByStatus[f.status().ordinal()] += size;
+                int s = f.status().ordinal();
+                filesByStatus[s]++;
+                sizeByStatus[s] += size;
+                if (f.first() != null) latestFirstByStatus[s] = later(latestFirstByStatus[s], f.first().modified());
+                if (f.second() != null) latestSecondByStatus[s] = later(latestSecondByStatus[s], f.second().modified());
             }
         }
         for (FolderNode sub : folders.values()) {
@@ -174,9 +231,12 @@ public final class FolderNode {
             totalSize += sub.totalSize;
             totalFiles += sub.totalFiles;
             totalFolders += sub.totalFolders;
+            latestModified = later(latestModified, sub.latestModified);
             for (int i = 0; i < STATUSES; i++) {
                 filesByStatus[i] += sub.filesByStatus[i];
                 sizeByStatus[i] += sub.sizeByStatus[i];
+                latestFirstByStatus[i] = later(latestFirstByStatus[i], sub.latestFirstByStatus[i]);
+                latestSecondByStatus[i] = later(latestSecondByStatus[i], sub.latestSecondByStatus[i]);
             }
         }
     }

@@ -11,6 +11,7 @@ import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Arc2D;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,7 +41,7 @@ final class Icons {
     private static final Map<DiffStatus, Icon> STATUS = new EnumMap<>(DiffStatus.class);
     private static Path iconDir;
     private static Icon folder;
-    private static Icon folderWithChanges;
+    private static final Map<DiffStatus, Icon> FOLDER_BY_STATUS = new EnumMap<>(DiffStatus.class);
     private static Icon file;
 
     private Icons() {
@@ -77,10 +78,29 @@ final class Icons {
         return folder;
     }
 
-    /** The folder icon with a dot, for a folder that holds changed files. */
-    static Icon folderWithChanges() {
-        if (folderWithChanges == null) folderWithChanges = new BadgeIcon(folder(), MODIFIED, null);
-        return folderWithChanges;
+    /**
+     * The folder icon for a folder's status in a comparison: a green dot for a new folder (ADDED),
+     * a red dot for a removed one, a half green, half red dot for a mix of changes (MODIFIED),
+     * none otherwise.
+     */
+    static Icon folder(DiffStatus status) {
+        if (status == null || status == DiffStatus.UNCHANGED) return folder();
+        return FOLDER_BY_STATUS.computeIfAbsent(status, s -> switch (s) {
+            case ADDED -> new BadgeIcon(folder(), ADDED, (Color) null);
+            case REMOVED -> new BadgeIcon(folder(), REMOVED, (Color) null);
+            default -> new BadgeIcon(folder(), ADDED, REMOVED);
+        });
+    }
+
+    /** What the folder's dot means, for tooltips; empty when it has none. */
+    static String folderStatusText(DiffStatus status) {
+        if (status == null) return "";
+        return switch (status) {
+            case ADDED -> "New folder: only in the second catalog";
+            case REMOVED -> "Removed folder: only in the first catalog";
+            case MODIFIED -> "Mixed changes inside";
+            case UNCHANGED -> "No changes inside";
+        };
     }
 
     /** The system icon of files with this extension, or the generic file icon. */
@@ -144,16 +164,29 @@ final class Icons {
         return iconDir;
     }
 
-    /** An icon with a small round badge in the lower right corner. */
+    /**
+     * An icon with a small round badge in the lower right corner: a file's status symbol, or a
+     * plain dot for a folder, split into a left and a right colour when it has two.
+     */
     private static final class BadgeIcon implements Icon {
         private final Icon base;
         private final Color color;
+        private final Color rightColor;
         private final DiffStatus status;
 
         BadgeIcon(Icon base, Color color, DiffStatus status) {
             this.base = base;
             this.color = color;
+            this.rightColor = null;
             this.status = status;
+        }
+
+        /** A folder dot: leftColor alone when rightColor is null, else split into two halves. */
+        BadgeIcon(Icon base, Color leftColor, Color rightColor) {
+            this.base = base;
+            this.color = leftColor;
+            this.rightColor = rightColor;
+            this.status = null;
         }
 
         @Override
@@ -171,7 +204,13 @@ final class Icons {
                     g2.setColor(Color.WHITE);
                     g2.fillOval(bx - 1, by - 1, d + 2, d + 2);
                     g2.setColor(color);
-                    g2.fillOval(bx, by, d, d);
+                    if (rightColor == null) {
+                        g2.fillOval(bx, by, d, d);
+                    } else {
+                        g2.fill(new Arc2D.Float(bx, by, d, d, 90, 180, Arc2D.PIE));
+                        g2.setColor(rightColor);
+                        g2.fill(new Arc2D.Float(bx, by, d, d, 270, 180, Arc2D.PIE));
+                    }
                     return;
                 }
                 int d = 10;
