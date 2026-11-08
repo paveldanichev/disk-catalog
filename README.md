@@ -52,6 +52,10 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   paths relative to it, so e.g. `/Photos` of one disk can be compared with `/Backup/Photos` of
   another. The toolbar buttons right of *Modified by* (and the View menu) change the base folders of
   the open comparison without reading the CSV files again.
+- **Tabs**: every catalog and every comparison opens in a tab of its own, like documents in
+  Notepad++. Close a tab with its **×**, a middle click, Ctrl+W, or its right-click menu (Close,
+  Close Others, Close All); Ctrl+PageUp/PageDown switch tabs. Opening a CSV that is already open
+  reloads it in its tab. A comparison tab keeps its own toggles, criterion and base folders.
 - Drop one CSV on the window to open it, or two to compare them.
 
 For catalogs with millions of files, give the JVM more memory, e.g. `java -Xmx4g -jar ...`.
