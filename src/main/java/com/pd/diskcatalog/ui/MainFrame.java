@@ -5,6 +5,7 @@ import com.pd.diskcatalog.model.CatalogSource;
 import com.pd.diskcatalog.model.CatalogTree;
 import com.pd.diskcatalog.model.DiffStatus;
 import com.pd.diskcatalog.model.ModifiedCriterion;
+import com.pd.diskcatalog.model.NameSearch;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -28,6 +29,7 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JProgressBar;
 import javax.swing.JRadioButtonMenuItem;
+import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
@@ -49,6 +51,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.RenderingHints;
+import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
@@ -67,6 +70,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.prefs.Preferences;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * The Disk Catalog window. Every catalog and every comparison opens in a tab of its own, with an
@@ -125,6 +130,10 @@ public final class MainFrame extends JFrame {
     private final Action closeAllAction = action("Close All Tabs", null,
             KeyStroke.getKeyStroke(KeyEvent.VK_W, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), null,
             e -> closeAllTabs(null));
+    private final Action findAction = action("Find…", "Find files and folders by name in the selected tab (Ctrl+F)",
+            KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), new SearchIcon(), e -> showFind());
+    private final Action resultsAction = action("Search Results", "Show or hide the search results (F7)",
+            KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), null, e -> showResults(!this.resultsPane.isVisible()));
     private final Action exitAction = action("Exit", null, null, null, e -> dispose());
     private final Action backAction = action("Back", "Back (Alt+Left)",
             KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK), new ArrowIcon(ArrowIcon.LEFT),
@@ -154,6 +163,10 @@ public final class MainFrame extends JFrame {
     private final TransferHandler dropHandler = createDropHandler();
     /** The explorer shown, empty, when no tab is open. */
     private final CatalogTab emptyView = new CatalogTab(host, backAction, forwardAction, upAction, EMPTY_HINT);
+    private final SearchResultsPane resultsPane = new SearchResultsPane(this::reveal, () -> showResults(false));
+    private final JSplitPane mainSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+    private boolean resultsPlaced;
+    private FindDialog findDialog;
 
     public MainFrame() {
         super(APP_NAME);
@@ -171,7 +184,7 @@ public final class MainFrame extends JFrame {
 
         setJMenuBar(createMenuBar());
         getContentPane().add(createToolBar(), BorderLayout.NORTH);
-        getContentPane().add(createCenter(), BorderLayout.CENTER);
+        getContentPane().add(createMainSplit(), BorderLayout.CENTER);
         getContentPane().add(createStatusBar(), BorderLayout.SOUTH);
 
         setTransferHandler(dropHandler);
@@ -205,6 +218,12 @@ public final class MainFrame extends JFrame {
         catalogMenu.setMnemonic('C');
         catalogMenu.add(createAction);
         bar.add(catalogMenu);
+
+        JMenu search = new JMenu("Search");
+        search.setMnemonic('S');
+        search.add(findAction);
+        search.add(resultsAction);
+        bar.add(search);
 
         JMenu view = new JMenu("View");
         view.setMnemonic('V');
@@ -266,6 +285,8 @@ public final class MainFrame extends JFrame {
         bar.add(toolButton(openAction));
         bar.add(toolButton(createAction));
         bar.add(toolButton(compareAction));
+        bar.addSeparator();
+        bar.add(toolButton(findAction));
         bar.addSeparator(new Dimension(18, 0));
 
         JLabel show = new JLabel("Show: ");
@@ -343,6 +364,19 @@ public final class MainFrame extends JFrame {
         center.add(emptyView, EMPTY_CARD);
         center.add(tabs, TABS_CARD);
         return center;
+    }
+
+    /** The tabs above the search results pane, which is hidden until a search is made. */
+    private JSplitPane createMainSplit() {
+        mainSplit.setTopComponent(createCenter());
+        mainSplit.setBottomComponent(resultsPane);
+        mainSplit.setResizeWeight(1);
+        mainSplit.setContinuousLayout(true);
+        mainSplit.setBorder(BorderFactory.createEmptyBorder());
+        mainSplit.setDividerSize(6);
+        resultsPane.setVisible(false);
+        resultsPane.setTransferHandler(dropHandler);
+        return mainSplit;
     }
 
     private void maybeTabPopup(MouseEvent e) {
@@ -433,6 +467,7 @@ public final class MainFrame extends JFrame {
             }
         }
         for (JComponent c : diffControls) c.setEnabled(cmp);
+        findAction.setEnabled(tab != null);
         updateCloseActions();
         setTitle(cat == null ? APP_NAME : cat.root().name() + " — " + APP_NAME);
         updateBaseButtons();
@@ -458,6 +493,7 @@ public final class MainFrame extends JFrame {
             tabs.setTabComponentAt(tabs.getTabCount() - 1, new TabHeader(() -> closeTab(created)));
             tab = created;
         } else {
+            resultsPane.forget(tab); // its hits belong to the catalog read before
             Set<DiffStatus> shown = tab.shown();
             tab.setCatalog(tree, sources, shown != null ? shown : shownToggles());
         }
@@ -507,6 +543,7 @@ public final class MainFrame extends JFrame {
         int i = tabs.indexOfComponent(tab);
         if (i < 0) return;
         tabs.removeTabAt(i);
+        resultsPane.forget(tab);
         tab.release();
         tabSelected();
     }
@@ -517,6 +554,7 @@ public final class MainFrame extends JFrame {
             CatalogTab tab = (CatalogTab) tabs.getComponentAt(i);
             if (tab == keep) continue;
             tabs.removeTabAt(i);
+            resultsPane.forget(tab);
             tab.release();
         }
         tabSelected();
@@ -730,6 +768,71 @@ public final class MainFrame extends JFrame {
                 });
     }
 
+    // ================================================================ search
+
+    private void showFind() {
+        if (active() == null) return;
+        if (findDialog == null) findDialog = new FindDialog(this, prefs, this::findAll);
+        findDialog.open(null);
+    }
+
+    /**
+     * Find All: lists the matching names of the selected tab in the search results pane and
+     * returns what the Find dialog says about it.
+     *
+     * @throws IllegalArgumentException with the message to show when the search cannot be made
+     */
+    private String findAll(FindDialog.Query query) {
+        CatalogTab tab = active();
+        if (tab == null || tab.catalog() == null) {
+            throw new IllegalArgumentException("Open a catalog or a comparison to search in.");
+        }
+        Pattern pattern;
+        try {
+            pattern = NameSearch.pattern(query.text(), query.ignoreCase(), query.regex());
+        } catch (PatternSyntaxException e) {
+            throw new IllegalArgumentException("Invalid regex: " + e.getDescription()
+                    + (e.getIndex() >= 0 ? " at position " + (e.getIndex() + 1) : ""));
+        }
+        NameSearch.Result result;
+        Cursor wait = Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR);
+        setCursor(wait);
+        if (findDialog != null) findDialog.setCursor(wait);
+        try {
+            result = NameSearch.find(tab.catalog().root(), tab.shown(), pattern);
+        } finally {
+            setCursor(busy ? wait : Cursor.getDefaultCursor());
+            if (findDialog != null) findDialog.setCursor(Cursor.getDefaultCursor());
+        }
+        resultsPane.add(new SearchResultsPane.Search(query, tab, tab.catalog(), result));
+        showResults(true);
+        if (result.count() == 0) {
+            return tab.isComparison() ? "No name matches among the changes shown." : "No file or folder name matches.";
+        }
+        return Formats.plural(result.count(), "hit", "hits") + " in " + tab.catalog().root().name()
+                + (result.truncated() ? " (only the first " + Formats.count(result.count()) + " are listed)" : "");
+    }
+
+    private void showResults(boolean show) {
+        resultsPane.setVisible(show);
+        if (show && !resultsPlaced) {
+            mainSplit.setDividerLocation(Math.max(150, mainSplit.getHeight() - 240));
+            resultsPlaced = true;
+        }
+        mainSplit.revalidate();
+        if (!show) view().focusTable();
+    }
+
+    /** Shows a search hit in the explorer of the tab it was found in. */
+    private void reveal(CatalogTab tab, NameSearch.Hit hit) {
+        if (tabs.indexOfComponent(tab) < 0) return;
+        if (tabs.getSelectedComponent() != tab) tabs.setSelectedComponent(tab);
+        if (!tab.reveal(hit)) {
+            Toolkit.getDefaultToolkit().beep();
+            catalogStatus.setText("\"" + hit.name() + "\" is not shown with the changes chosen in the toolbar");
+        }
+    }
+
     // ================================================================ status bar
 
     private void updateNavActions() {
@@ -910,6 +1013,38 @@ public final class MainFrame extends JFrame {
                 g2.drawRect(x + 6, y + 4, 9, 11);
                 g2.drawLine(x + 8, y + 8, x + 13, y + 8);
                 g2.drawLine(x + 8, y + 11, x + 13, y + 11);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+    }
+
+    /** A magnifying glass: the Find icon. */
+    private static final class SearchIcon implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.translate(x, y);
+                boolean enabled = c == null || c.isEnabled();
+                g2.setColor(enabled ? new Color(0xE3F2FD) : new Color(0xF5F5F5));
+                g2.fillOval(2, 2, 9, 9);
+                g2.setColor(enabled ? new Color(0x1565C0) : new Color(0xB0BEC5));
+                g2.setStroke(new java.awt.BasicStroke(1.7f));
+                g2.drawOval(2, 2, 9, 9);
+                g2.setStroke(new java.awt.BasicStroke(2.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+                g2.drawLine(10, 10, 14, 14);
             } finally {
                 g2.dispose();
             }

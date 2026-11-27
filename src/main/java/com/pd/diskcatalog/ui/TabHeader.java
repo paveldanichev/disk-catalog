@@ -28,7 +28,7 @@ final class TabHeader extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(1, 0, 0, 0));
         label.setIconTextGap(5);
         add(label, BorderLayout.CENTER);
-        add(new CloseButton(onClose), BorderLayout.EAST);
+        add(new CloseButton("Close (Ctrl+W)", onClose), BorderLayout.EAST);
     }
 
     void set(Icon icon, String title) {
@@ -41,17 +41,17 @@ final class TabHeader extends JPanel {
     }
 
     /** A flat ×: grey, and white on red while the mouse is over it. */
-    private static final class CloseButton extends JButton {
+    static final class CloseButton extends JButton {
         private static final Color HOVER = new Color(0xE81123);
 
-        CloseButton(Runnable onClose) {
+        CloseButton(String tooltip, Runnable onClose) {
             setPreferredSize(new Dimension(16, 16));
             setContentAreaFilled(false);
             setBorderPainted(false);
             setFocusPainted(false);
             setFocusable(false);
             setRolloverEnabled(true);
-            setToolTipText("Close (Ctrl+W)");
+            setToolTipText(tooltip);
             addActionListener(e -> onClose.run());
         }
 

@@ -5,6 +5,7 @@ import com.pd.diskcatalog.model.DiffStatus;
 import com.pd.diskcatalog.model.FileEntry;
 import com.pd.diskcatalog.model.FileInfo;
 import com.pd.diskcatalog.model.FolderNode;
+import com.pd.diskcatalog.model.NameSearch;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -371,6 +372,26 @@ final class CatalogTab extends JPanel {
         navigateTo(file.folder(), true);
         selectRow(file);
         table.requestFocusInWindow();
+    }
+
+    /**
+     * Shows a search hit: goes into a folder, or to a file's folder with the file selected. The
+     * keyboard focus stays where it is, so the next hit can be clicked. False when the hit is not
+     * shown with the changes chosen now.
+     */
+    boolean reveal(NameSearch.Hit hit) {
+        if (catalog == null) return false;
+        if (hit.isFolder()) {
+            if (!isShownWithAncestors(hit.folder())) return false;
+            navigateTo(hit.folder(), true);
+        } else {
+            FileEntry file = hit.file();
+            if (shown != null && (file.status() == null || !shown.contains(file.status()))) return false;
+            if (!isShownWithAncestors(file.folder())) return false;
+            navigateTo(file.folder(), true);
+            selectRow(file);
+        }
+        return true;
     }
 
     private void goToTypedPath() {

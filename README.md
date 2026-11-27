@@ -56,6 +56,13 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   Notepad++. Close a tab with its **×**, a middle click, Ctrl+W, or its right-click menu (Close,
   Close Others, Close All); Ctrl+PageUp/PageDown switch tabs. Opening a CSV that is already open
   reloads it in its tab. A comparison tab keeps its own toggles, criterion and base folders.
+- **Find** (Ctrl+F, or the magnifier button): finds the files and folders of the selected tab whose
+  name contains a text, as in Notepad++. Options: **Case insensitive** and **Regex** (a Java regular
+  expression, found anywhere in the name, e.g. `\.(jpe?g|png)$`). **Find All** lists the hits in the
+  **Search results** pane at the bottom (F7 shows or hides it), newest search first, with the match
+  highlighted. Clicking a hit (or Enter) shows it in the explorer: a folder is opened, a file is
+  selected in its folder. In a comparison only the changes shown in the toolbar are searched. A search
+  lists at most 100,000 hits; right-click a hit to copy names or paths, or to remove searches.
 - Drop one CSV on the window to open it, or two to compare them.
 
 For catalogs with millions of files, give the JVM more memory, e.g. `java -Xmx4g -jar ...`.
