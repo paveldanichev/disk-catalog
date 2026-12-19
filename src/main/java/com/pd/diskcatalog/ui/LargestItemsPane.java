@@ -128,7 +128,7 @@ final class LargestItemsPane extends JPanel {
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.getTableHeader().setReorderingAllowed(false);
         table.setDefaultRenderer(Object.class, new Renderer(model));
-        int[] widths = model.folders ? new int[]{40, 80, 150, 60, 180, 400} : new int[]{40, 80, 150, 180, 400};
+        int[] widths = model.folders ? new int[]{40, 80, 150, 75, 180, 400} : new int[]{40, 80, 150, 180, 400};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         table.addMouseListener(new MouseAdapter() {
             @Override

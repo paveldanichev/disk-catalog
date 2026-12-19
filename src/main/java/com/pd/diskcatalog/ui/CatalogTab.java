@@ -90,6 +90,35 @@ final class CatalogTab extends JPanel {
     private final HintTable table = new HintTable(tableModel);
     private final JTextField addressField = new JTextField();
     private final Action upAction;
+    private static final String DETAILS_CARD = "details";
+    private static final String TREEMAP_CARD = "treemap";
+    private final java.awt.CardLayout viewCards = new java.awt.CardLayout();
+    private final JPanel viewPanel = new JPanel(viewCards);
+    private final TreemapPanel treemap = new TreemapPanel(new TreemapPanel.Navigator() {
+        @Override
+        public void open(FolderNode folder) {
+            navigateTo(folder, true);
+        }
+
+        @Override
+        public void showInDetails(FolderNode folder, FileEntry file) {
+            setTreemapShown(false);
+            if (file != null) {
+                revealFile(file);
+            } else if (folder != null) {
+                if (folder.parent() != null) navigateTo(folder.parent(), true);
+                selectRow(folder);
+                table.requestFocusInWindow();
+            }
+        }
+
+        @Override
+        public void selected(Object item) {
+            if (item != null && tableModel.indexOf(item) >= 0) selectRow(item);
+            else table.clearSelection();
+        }
+    });
+    private boolean treemapShown;
 
     CatalogTab(Host host, Action backAction, Action forwardAction, Action upAction, String emptyHint) {
         super(new BorderLayout());
@@ -196,7 +225,10 @@ final class CatalogTab extends JPanel {
         JScrollPane tableScroll = new JScrollPane(table);
         tableScroll.setBorder(BorderFactory.createEmptyBorder());
         tableScroll.getViewport().setBackground(table.getBackground());
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, treeScroll, tableScroll);
+        treemap.bindKey(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "up", upAction);
+        viewPanel.add(tableScroll, DETAILS_CARD);
+        viewPanel.add(treemap, TREEMAP_CARD);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, treeScroll, viewPanel);
         split.setDividerLocation(300);
         split.setResizeWeight(0.2);
         split.setContinuousLayout(true);
@@ -275,6 +307,21 @@ final class CatalogTab extends JPanel {
         treeModel = new FolderTreeModel();
         tree.setModel(treeModel);
         tableModel.setFolder(null, null);
+        treemap.clear();
+    }
+
+    /** Whether the treemap is shown in place of the Details table. */
+    boolean isTreemapShown() {
+        return treemapShown;
+    }
+
+    /** Shows the treemap or the Details table on the right. */
+    void setTreemapShown(boolean show) {
+        if (show == treemapShown) return;
+        treemapShown = show;
+        viewCards.show(viewPanel, show ? TREEMAP_CARD : DETAILS_CARD);
+        focusTable();
+        host.tabUpdated(this);
     }
 
     /** Shows only the given changes of the comparison, keeping expanded folders and the selection. */
@@ -348,6 +395,7 @@ final class CatalogTab extends JPanel {
         }
         Object selected = sameFolder ? selectedRow() : null;
         tableModel.setFolder(target, shown);
+        treemap.setFolder(target, shown, isComparison());
         if (selected != null) selectRow(selected);
         else if (tableModel.getRowCount() > 0) table.scrollRectToVisible(new Rectangle(0, 0, 1, 1));
         updateAddress();
@@ -377,7 +425,8 @@ final class CatalogTab extends JPanel {
     void revealFile(FileEntry file) {
         navigateTo(file.folder(), true);
         selectRow(file);
-        table.requestFocusInWindow();
+        treemap.highlight(file);
+        focusTable();
     }
 
     /**
@@ -396,6 +445,7 @@ final class CatalogTab extends JPanel {
             if (!isShownWithAncestors(file.folder())) return false;
             navigateTo(file.folder(), true);
             selectRow(file);
+            treemap.highlight(file);
         }
         return true;
     }
@@ -439,7 +489,8 @@ final class CatalogTab extends JPanel {
 
     /** Moves the keyboard focus to the table, e.g. when the tab is selected. */
     void focusTable() {
-        table.requestFocusInWindow();
+        if (treemapShown) treemap.focusMap();
+        else table.requestFocusInWindow();
     }
 
     // ================================================================ status

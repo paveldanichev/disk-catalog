@@ -66,6 +66,16 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   highlighted. Clicking a hit (or Enter) shows it in the explorer: a folder is opened, a file is
   selected in its folder. In a comparison only the changes shown in the toolbar are searched. A search
   lists at most 100,000 hits; right-click a hit to copy names or paths, or to remove searches.
+- **Treemap** (Ctrl+T, or the Treemap toggle): shows the current folder as a treemap in place of
+  the details table, like WinDirStat. Every file below it is a rectangle with an area proportional to
+  its size, nested in the rectangles of its folders, so the largest files and folders are the largest
+  areas. Files are coloured by kind (video, images, audio, archives and disk images, documents,
+  programs and code, other), and in a comparison by change; the legend below gives each colour's
+  total. Hovering shows a file's or folder's path, size and share; a click selects it, a double click
+  opens the folder under the current one that holds it, and Back/Up return. Right-click to open the
+  innermost folder, show the item in the details table, or copy its name or path. Rectangles too small
+  to see are left out, and the layout is made in the background, so it stays quick for catalogs with
+  hundreds of thousands of files. Each tab keeps its own choice of view.
 - **Largest Items** (F8, or the bars button): lists the largest files and the largest folders
   below the current folder, at any depth, in a pane at the bottom (next to the search results when
   both are open). Each item shows its size and its share of that folder as a bar. A folder whose

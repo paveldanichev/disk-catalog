@@ -156,6 +156,7 @@ public final class MainFrame extends JFrame {
         public void tabUpdated(CatalogTab tab) {
             if (tab != view()) return;
             updateNavActions();
+            updateTreemapToggle();
             folderStatus.setText(tab.folderStatusText());
         }
 
@@ -179,6 +180,11 @@ public final class MainFrame extends JFrame {
     private boolean bottomPlaced;
     private boolean bottomSplitPlaced;
     private FindDialog findDialog;
+    /** Whether the selected tab shows the treemap; shared by the toolbar button and the menu item. */
+    private final JToggleButton.ToggleButtonModel treemapModel = new JToggleButton.ToggleButtonModel();
+    private final JToggleButton treemapButton = new JToggleButton("Treemap", new TreemapIcon());
+    private final JCheckBoxMenuItem treemapItem = new JCheckBoxMenuItem("Treemap", new TreemapIcon());
+    private boolean updatingTreemap;
 
     public MainFrame() {
         super(APP_NAME);
@@ -193,6 +199,16 @@ public final class MainFrame extends JFrame {
             });
             toggleModels.put(s, m);
         }
+        treemapModel.addItemListener(e -> {
+            CatalogTab tab = active();
+            if (!updatingTreemap && tab != null) tab.setTreemapShown(treemapModel.isSelected());
+        });
+        treemapButton.setModel(treemapModel);
+        treemapButton.setFocusable(false);
+        treemapButton.setToolTipText("Show the folder as a treemap, where the largest files are the largest"
+                + " areas (Ctrl+T)");
+        treemapItem.setModel(treemapModel);
+        treemapItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, InputEvent.CTRL_DOWN_MASK));
 
         setJMenuBar(createMenuBar());
         getContentPane().add(createToolBar(), BorderLayout.NORTH);
@@ -243,6 +259,7 @@ public final class MainFrame extends JFrame {
         view.add(forwardAction);
         view.add(upAction);
         view.addSeparator();
+        view.add(treemapItem);
         view.add(largestAction);
         view.addSeparator();
         JLabel showLabel = new JLabel("  Comparison shows:");
@@ -302,6 +319,7 @@ public final class MainFrame extends JFrame {
         bar.addSeparator();
         bar.add(toolButton(findAction));
         bar.add(toolButton(largestAction));
+        bar.add(treemapButton);
         bar.addSeparator(new Dimension(18, 0));
 
         JLabel show = new JLabel("Show: ");
@@ -519,6 +537,7 @@ public final class MainFrame extends JFrame {
         for (JComponent c : diffControls) c.setEnabled(cmp);
         findAction.setEnabled(tab != null);
         largestAction.setEnabled(tab != null);
+        updateTreemapToggle();
         updateCloseActions();
         setTitle(cat == null ? APP_NAME : cat.root().name() + " — " + APP_NAME);
         updateBaseButtons();
@@ -907,6 +926,19 @@ public final class MainFrame extends JFrame {
 
     // ================================================================ status bar
 
+    /** Brings the Treemap toggle in line with the selected tab. */
+    private void updateTreemapToggle() {
+        CatalogTab tab = active();
+        updatingTreemap = true;
+        try {
+            treemapModel.setSelected(tab != null && tab.isTreemapShown());
+        } finally {
+            updatingTreemap = false;
+        }
+        treemapButton.setEnabled(tab != null);
+        treemapItem.setEnabled(tab != null);
+    }
+
     private void updateNavActions() {
         CatalogTab v = view();
         backAction.setEnabled(v.canGoBack());
@@ -1117,6 +1149,39 @@ public final class MainFrame extends JFrame {
                 g2.drawOval(2, 2, 9, 9);
                 g2.setStroke(new java.awt.BasicStroke(2.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
                 g2.drawLine(10, 10, 14, 14);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+    }
+
+    /** Nested coloured rectangles: the Treemap icon. */
+    private static final class TreemapIcon implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.translate(x, y);
+                boolean enabled = c == null || c.isEnabled();
+                int[][] rects = {{1, 2, 8, 12}, {9, 2, 6, 7}, {9, 9, 3, 5}, {12, 9, 3, 5}};
+                Color[] colors = {new Color(0x66BB6A), new Color(0xEF5350), new Color(0x42A5F5), new Color(0xFFB74D)};
+                for (int i = 0; i < rects.length; i++) {
+                    int[] r = rects[i];
+                    g2.setColor(enabled ? colors[i] : new Color(0xCFD8DC));
+                    g2.fillRect(r[0], r[1], r[2], r[3]);
+                    g2.setColor(enabled ? new Color(0x37474F) : new Color(0xB0BEC5));
+                    g2.drawRect(r[0], r[1], r[2] - 1, r[3] - 1);
+                }
             } finally {
                 g2.dispose();
             }
