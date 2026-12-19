@@ -6,6 +6,7 @@ import com.pd.diskcatalog.model.CatalogTree;
 import com.pd.diskcatalog.model.DiffStatus;
 import com.pd.diskcatalog.model.ModifiedCriterion;
 import com.pd.diskcatalog.model.NameSearch;
+import com.pd.diskcatalog.model.SizeRanking;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -133,7 +134,10 @@ public final class MainFrame extends JFrame {
     private final Action findAction = action("Find…", "Find files and folders by name in the selected tab (Ctrl+F)",
             KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), new SearchIcon(), e -> showFind());
     private final Action resultsAction = action("Search Results", "Show or hide the search results (F7)",
-            KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), null, e -> showResults(!this.resultsPane.isVisible()));
+            KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), null, e -> showResults(!this.resultsShown));
+    private final Action largestAction = action("Largest Items", "List the largest files and folders below the"
+                    + " current folder (F8)", KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0), new BarsIcon(),
+            e -> rankCurrentFolder());
     private final Action exitAction = action("Exit", null, null, null, e -> dispose());
     private final Action backAction = action("Back", "Back (Alt+Left)",
             KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK), new ArrowIcon(ArrowIcon.LEFT),
@@ -164,8 +168,16 @@ public final class MainFrame extends JFrame {
     /** The explorer shown, empty, when no tab is open. */
     private final CatalogTab emptyView = new CatalogTab(host, backAction, forwardAction, upAction, EMPTY_HINT);
     private final SearchResultsPane resultsPane = new SearchResultsPane(this::reveal, () -> showResults(false));
+    private final LargestItemsPane largestPane = new LargestItemsPane(this::reveal, this::rankCurrentFolder,
+            () -> showLargest(false));
     private final JSplitPane mainSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-    private boolean resultsPlaced;
+    /** Below the tabs: the search results, the largest items, or both side by side. */
+    private final JPanel bottom = new JPanel(new BorderLayout());
+    private final JSplitPane bottomSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+    private boolean resultsShown;
+    private boolean largestShown;
+    private boolean bottomPlaced;
+    private boolean bottomSplitPlaced;
     private FindDialog findDialog;
 
     public MainFrame() {
@@ -231,6 +243,8 @@ public final class MainFrame extends JFrame {
         view.add(forwardAction);
         view.add(upAction);
         view.addSeparator();
+        view.add(largestAction);
+        view.addSeparator();
         JLabel showLabel = new JLabel("  Comparison shows:");
         showLabel.setFont(showLabel.getFont().deriveFont(Font.BOLD));
         view.add(showLabel);
@@ -287,6 +301,7 @@ public final class MainFrame extends JFrame {
         bar.add(toolButton(compareAction));
         bar.addSeparator();
         bar.add(toolButton(findAction));
+        bar.add(toolButton(largestAction));
         bar.addSeparator(new Dimension(18, 0));
 
         JLabel show = new JLabel("Show: ");
@@ -366,17 +381,52 @@ public final class MainFrame extends JFrame {
         return center;
     }
 
-    /** The tabs above the search results pane, which is hidden until a search is made. */
+    /**
+     * The tabs above the bottom panes (search results, largest items), which are hidden until a
+     * search or a ranking is made.
+     */
     private JSplitPane createMainSplit() {
         mainSplit.setTopComponent(createCenter());
-        mainSplit.setBottomComponent(resultsPane);
+        mainSplit.setBottomComponent(bottom);
         mainSplit.setResizeWeight(1);
         mainSplit.setContinuousLayout(true);
         mainSplit.setBorder(BorderFactory.createEmptyBorder());
         mainSplit.setDividerSize(6);
-        resultsPane.setVisible(false);
+        bottomSplit.setResizeWeight(0.5);
+        bottomSplit.setContinuousLayout(true);
+        bottomSplit.setBorder(BorderFactory.createEmptyBorder());
+        bottomSplit.setDividerSize(6);
+        bottom.setVisible(false);
         resultsPane.setTransferHandler(dropHandler);
+        largestPane.setTransferHandler(dropHandler);
         return mainSplit;
+    }
+
+    /** Puts the bottom panes that are shown below the tabs, side by side when both are. */
+    private void updateBottom() {
+        bottom.removeAll();
+        if (resultsShown && largestShown) {
+            bottomSplit.setLeftComponent(resultsPane);
+            bottomSplit.setRightComponent(largestPane);
+            bottom.add(bottomSplit, BorderLayout.CENTER);
+        } else if (resultsShown) {
+            bottom.add(resultsPane, BorderLayout.CENTER);
+        } else if (largestShown) {
+            bottom.add(largestPane, BorderLayout.CENTER);
+        }
+        boolean any = resultsShown || largestShown;
+        bottom.setVisible(any);
+        if (any && !bottomPlaced) {
+            mainSplit.setDividerLocation(Math.max(150, mainSplit.getHeight() - 260));
+            bottomPlaced = true;
+        }
+        mainSplit.revalidate();
+        bottom.revalidate();
+        bottom.repaint();
+        if (resultsShown && largestShown && !bottomSplitPlaced) {
+            bottomSplitPlaced = true;
+            java.awt.EventQueue.invokeLater(() -> bottomSplit.setDividerLocation(0.4));
+        }
     }
 
     private void maybeTabPopup(MouseEvent e) {
@@ -468,6 +518,7 @@ public final class MainFrame extends JFrame {
         }
         for (JComponent c : diffControls) c.setEnabled(cmp);
         findAction.setEnabled(tab != null);
+        largestAction.setEnabled(tab != null);
         updateCloseActions();
         setTitle(cat == null ? APP_NAME : cat.root().name() + " — " + APP_NAME);
         updateBaseButtons();
@@ -494,6 +545,7 @@ public final class MainFrame extends JFrame {
             tab = created;
         } else {
             resultsPane.forget(tab); // its hits belong to the catalog read before
+            largestPane.forget(tab);
             Set<DiffStatus> shown = tab.shown();
             tab.setCatalog(tree, sources, shown != null ? shown : shownToggles());
         }
@@ -544,6 +596,7 @@ public final class MainFrame extends JFrame {
         if (i < 0) return;
         tabs.removeTabAt(i);
         resultsPane.forget(tab);
+        largestPane.forget(tab);
         tab.release();
         tabSelected();
     }
@@ -555,6 +608,7 @@ public final class MainFrame extends JFrame {
             if (tab == keep) continue;
             tabs.removeTabAt(i);
             resultsPane.forget(tab);
+            largestPane.forget(tab);
             tab.release();
         }
         tabSelected();
@@ -814,13 +868,31 @@ public final class MainFrame extends JFrame {
     }
 
     private void showResults(boolean show) {
-        resultsPane.setVisible(show);
-        if (show && !resultsPlaced) {
-            mainSplit.setDividerLocation(Math.max(150, mainSplit.getHeight() - 240));
-            resultsPlaced = true;
-        }
-        mainSplit.revalidate();
+        resultsShown = show;
+        updateBottom();
         if (!show) view().focusTable();
+    }
+
+    private void showLargest(boolean show) {
+        largestShown = show;
+        updateBottom();
+        if (!show) view().focusTable();
+    }
+
+    /** Lists the largest files and folders below the current folder of the selected tab. */
+    private void rankCurrentFolder() {
+        CatalogTab tab = active();
+        if (tab == null || tab.catalog() == null || tab.currentFolder() == null) return;
+        Cursor wait = Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR);
+        setCursor(wait);
+        try {
+            var result = SizeRanking.of(tab.currentFolder(), tab.shown(), largestPane.limit());
+            largestPane.show(new LargestItemsPane.Ranking(tab, tab.catalog(),
+                    tab.shown() == null ? null : EnumSet.copyOf(tab.shown()), result));
+        } finally {
+            setCursor(busy ? wait : Cursor.getDefaultCursor());
+        }
+        showLargest(true);
     }
 
     /** Shows a search hit in the explorer of the tab it was found in. */
@@ -1045,6 +1117,38 @@ public final class MainFrame extends JFrame {
                 g2.drawOval(2, 2, 9, 9);
                 g2.setStroke(new java.awt.BasicStroke(2.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
                 g2.drawLine(10, 10, 14, 14);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+    }
+
+    /** Horizontal bars, longest first: the Largest Items icon. */
+    private static final class BarsIcon implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.translate(x, y);
+                boolean enabled = c == null || c.isEnabled();
+                int[] lengths = {13, 9, 6};
+                Color[] colors = {new Color(0xE57373), new Color(0xFFB74D), new Color(0x64B5F6)};
+                for (int i = 0; i < lengths.length; i++) {
+                    g2.setColor(enabled ? colors[i] : new Color(0xCFD8DC));
+                    g2.fillRect(1, 2 + i * 5, lengths[i], 3);
+                }
+                g2.setColor(enabled ? new Color(0x546E7A) : new Color(0xB0BEC5));
+                g2.drawLine(0, 1, 0, 14);
             } finally {
                 g2.dispose();
             }

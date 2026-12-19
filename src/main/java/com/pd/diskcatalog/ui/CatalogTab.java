@@ -317,6 +317,11 @@ final class CatalogTab extends JPanel {
         return current != null && !current.isRoot();
     }
 
+    /** The folder shown, or null without a catalog. */
+    FolderNode currentFolder() {
+        return current;
+    }
+
     private boolean isShownWithAncestors(FolderNode node) {
         for (FolderNode n = node; n != null; n = n.parent()) if (!treeModel.isShown(n)) return false;
         return true;
@@ -664,11 +669,7 @@ final class CatalogTab extends JPanel {
                 super.paintComponent(g);
                 return;
             }
-            g.setColor(getBackground());
-            g.fillRect(0, 0, getWidth(), getHeight());
-            int textRoom = g.getFontMetrics(getFont()).stringWidth(SizeBars.WIDEST_TEXT) + 14;
-            int h = Math.min(12, getHeight() - 6);
-            SizeBars.paint((Graphics2D) g, 6, (getHeight() - h) / 2, getWidth() - 6 - textRoom, h, bar);
+            SizeBars.paintCell((Graphics2D) g, this, bar);
             boolean opaque = isOpaque();
             setOpaque(false);
             try {

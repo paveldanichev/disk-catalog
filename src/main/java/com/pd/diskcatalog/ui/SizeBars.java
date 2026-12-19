@@ -1,5 +1,6 @@
 package com.pd.diskcatalog.ui;
 
+import javax.swing.JComponent;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.util.Locale;
@@ -34,6 +35,18 @@ final class SizeBars {
         if (share <= 0) return "0 %";
         if (share < 0.001) return "<0.1 %";
         return String.format(Locale.ROOT, "%.1f %%", Math.min(1, share) * 100);
+    }
+
+    /**
+     * Paints the background of a table cell renderer with a bar for share, leaving room for the
+     * right-aligned percentage; the caller then paints the text without the background.
+     */
+    static void paintCell(Graphics2D g, JComponent cell, double share) {
+        g.setColor(cell.getBackground());
+        g.fillRect(0, 0, cell.getWidth(), cell.getHeight());
+        int textRoom = g.getFontMetrics(cell.getFont()).stringWidth(WIDEST_TEXT) + 14;
+        int h = Math.min(12, cell.getHeight() - 6);
+        paint(g, 6, (cell.getHeight() - h) / 2, cell.getWidth() - 6 - textRoom, h, share);
     }
 
     /** Paints a bar for share (0..1) into the rectangle: a light track, filled up to the share. */

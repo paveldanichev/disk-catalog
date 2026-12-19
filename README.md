@@ -66,6 +66,13 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   highlighted. Clicking a hit (or Enter) shows it in the explorer: a folder is opened, a file is
   selected in its folder. In a comparison only the changes shown in the toolbar are searched. A search
   lists at most 100,000 hits; right-click a hit to copy names or paths, or to remove searches.
+- **Largest Items** (F8, or the bars button): lists the largest files and the largest folders
+  below the current folder, at any depth, in a pane at the bottom (next to the search results when
+  both are open). Each item shows its size and its share of that folder as a bar. A folder whose
+  bytes are all in one sub-folder is left out, so the same big folder is not listed again for each
+  of its parents. Choose the top 100, 1,000 or 10,000; *Current Folder* ranks the folder shown now.
+  Clicking an item (or Enter) shows it in the explorer; right-click to copy names or paths. In a
+  comparison only the changes shown in the toolbar are ranked.
 - Drop one CSV on the window to open it, or two to compare them.
 
 For catalogs with millions of files, give the JVM more memory, e.g. `java -Xmx4g -jar ...`.
