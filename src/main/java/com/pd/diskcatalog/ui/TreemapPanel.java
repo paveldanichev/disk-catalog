@@ -423,7 +423,7 @@ final class TreemapPanel extends JPanel {
                     .sorted(Map.Entry.<FileKinds.Kind, Long>comparingByValue().reversed())
                     .forEach(e -> legend.add(legendLabel(e.getKey().color, e.getKey().label, e.getValue(), total)));
         }
-        JLabel hint = new JLabel("Double-click a folder to open it; right-click for more");
+        JLabel hint = new JLabel("Double-click a folder to open it, a file to open its folder; right-click for more");
         hint.setForeground(UIManager.getColor("Label.disabledForeground"));
         legend.add(hint);
         legend.revalidate();
@@ -475,12 +475,24 @@ final class TreemapPanel extends JPanel {
         return null;
     }
 
-    /** The folder directly in the shown folder that holds the tile's item; null for a file directly in it. */
-    private FolderNode topFolderOf(Tile t) {
-        FolderNode f = t.folder() != null ? t.folder() : t.file().folder();
-        if (f == folder) return null;
-        while (f != null && f.parent() != folder) f = f.parent();
-        return f;
+    /**
+     * Where opening an item goes, the same for a double click, Enter and the context menu: a folder
+     * itself, or the folder a file is in. Null when that is the folder shown already.
+     */
+    private FolderNode openTarget(Object item) {
+        FolderNode target = item instanceof FolderNode f ? f : item instanceof FileEntry e ? e.folder() : null;
+        return target == folder ? null : target;
+    }
+
+    /** Opens a folder, or the folder of a file with the file selected. */
+    private void openItem(Object item) {
+        FolderNode target = openTarget(item);
+        if (target != null) navigator.open(target);
+        if (item instanceof FileEntry file) {
+            selected = file;
+            navigator.selected(file);
+            view.repaint();
+        }
     }
 
     private void select(Tile t) {
@@ -505,8 +517,11 @@ final class TreemapPanel extends JPanel {
         } else {
             sb.append("<br>").append(FileKinds.of(t.file().extension()).label);
         }
-        FolderNode top = topFolderOf(t);
-        if (top != null) sb.append("<br><i>Double-click to open ").append(escape(top.name())).append("</i>");
+        FolderNode target = openTarget(t.item());
+        if (target != null) {
+            sb.append("<br><i>Double-click to open ").append(t.folder() != null ? "it" : escape(target.name()))
+                    .append("</i>");
+        }
         return sb.append("</html>").toString();
     }
 
@@ -520,11 +535,11 @@ final class TreemapPanel extends JPanel {
         if (t == null) return;
         select(t);
         JPopupMenu menu = new JPopupMenu();
-        FolderNode deepest = t.folder() != null ? t.folder() : t.file().folder();
-        if (deepest != folder) {
-            JMenuItem open = new JMenuItem("Open /" + deepest.path());
+        FolderNode target = openTarget(t.item());
+        if (target != null) {
+            JMenuItem open = new JMenuItem("Open /" + target.path());
             open.setFont(open.getFont().deriveFont(Font.BOLD));
-            open.addActionListener(ev -> navigator.open(deepest));
+            open.addActionListener(ev -> openItem(t.item()));
             menu.add(open);
         }
         JMenuItem details = new JMenuItem("Show in Details");
@@ -578,8 +593,7 @@ final class TreemapPanel extends JPanel {
                     if (e.getClickCount() == 1) {
                         select(t);
                     } else if (e.getClickCount() == 2 && t != null) {
-                        FolderNode top = topFolderOf(t);
-                        if (top != null) navigator.open(top);
+                        openItem(t.item());
                     }
                 }
 
@@ -599,7 +613,7 @@ final class TreemapPanel extends JPanel {
             getActionMap().put("open", new AbstractAction() {
                 @Override
                 public void actionPerformed(ActionEvent e) {
-                    if (selected instanceof FolderNode f) navigator.open(f);
+                    openItem(selected);
                 }
             });
         }

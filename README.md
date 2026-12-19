@@ -71,9 +71,10 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   its size, nested in the rectangles of its folders, so the largest files and folders are the largest
   areas. Files are coloured by kind (video, images, audio, archives and disk images, documents,
   programs and code, other), and in a comparison by change; the legend below gives each colour's
-  total. Hovering shows a file's or folder's path, size and share; a click selects it, a double click
-  opens the folder under the current one that holds it, and Back/Up return. Right-click to open the
-  innermost folder, show the item in the details table, or copy its name or path. Rectangles too small
+  total. Hovering shows a file's or folder's path, size and share; a click selects it. A double click
+  (or Enter) opens what was clicked, as in the details table: a folder opens, a file opens its folder
+  with the file selected; Back/Up return. Right-click to open the same way, show the item in the
+  details table, or copy its name or path. Rectangles too small
   to see are left out, and the layout is made in the background, so it stays quick for catalogs with
   hundreds of thousands of files. Each tab keeps its own choice of view.
 - **Largest Items** (F8, or the Largest Items toggle, which also hides the pane again): lists the largest files and the largest folders
