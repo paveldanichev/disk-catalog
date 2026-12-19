@@ -385,14 +385,7 @@ final class LargestItemsPane extends JPanel {
                 super.paintComponent(g);
                 return;
             }
-            SizeBars.paintCell((Graphics2D) g, this, bar);
-            boolean opaque = isOpaque();
-            setOpaque(false);
-            try {
-                super.paintComponent(g);
-            } finally {
-                setOpaque(opaque);
-            }
+            SizeBars.paintLabelWithBar(g, this, bar);
         }
     }
 }

@@ -1,7 +1,9 @@
 package com.pd.diskcatalog.ui;
 
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import java.awt.Color;
+import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.util.Locale;
 
@@ -47,6 +49,23 @@ final class SizeBars {
         int textRoom = g.getFontMetrics(cell.getFont()).stringWidth(WIDEST_TEXT) + 14;
         int h = Math.min(12, cell.getHeight() - 6);
         paint(g, 6, (cell.getHeight() - h) / 2, cell.getWidth() - 6 - textRoom, h, share);
+    }
+
+    /**
+     * Paints a table cell renderer label as its background, a bar for share, then its text and
+     * icon. The label's look and feel paints the text without the background, so the renderer's
+     * opaque flag is left alone: DefaultTableCellRenderer reports itself as not opaque for unselected
+     * rows, and turning that into its flag would leave every later row, selected ones too, without
+     * a background.
+     */
+    static void paintLabelWithBar(Graphics g, JLabel cell, double share) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            paintCell(g2, cell, share);
+            cell.getUI().paint(g2, cell);
+        } finally {
+            g2.dispose();
+        }
     }
 
     /** Paints a bar for share (0..1) into the rectangle: a light track, filled up to the share. */
