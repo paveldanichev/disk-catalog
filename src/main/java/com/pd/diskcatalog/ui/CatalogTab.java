@@ -130,6 +130,7 @@ final class CatalogTab extends JPanel {
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         tree.setCellRenderer(new FolderRenderer());
         tree.setRowHeight(0);
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(tree);
         tree.addTreeSelectionListener(e -> {
             if (navigating) return;
             TreePath p = e.getNewLeadSelectionPath();
@@ -565,7 +566,15 @@ final class CatalogTab extends JPanel {
                 setIcon(Icons.folder(status));
                 setText(f.name());
                 String text = Icons.folderStatusText(status);
-                setToolTipText(text.isEmpty() || status == DiffStatus.UNCHANGED ? null : text);
+                long size = f.totalSize(shown);
+                String tip = Formats.size(size);
+                if (f.parent() != null) {
+                    long parentSize = f.parent().totalSize(shown);
+                    tip += ", " + SizeBars.percent(parentSize <= 0 ? 0 : (double) size / parentSize)
+                            + " of " + f.parent().name();
+                }
+                if (!text.isEmpty() && status != DiffStatus.UNCHANGED) tip += " — " + text;
+                setToolTipText(tip);
             }
             return this;
         }
@@ -574,6 +583,8 @@ final class CatalogTab extends JPanel {
     /** Icons, colours, alignment and tooltips of the Details table. */
     private final class DetailsRenderer extends DefaultTableCellRenderer {
         private final Font monospaced = new Font(Font.MONOSPACED, Font.PLAIN, 12);
+        /** The share drawn as a bar in the "% of folder" column; negative for no bar. */
+        private double bar = -1;
 
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value, boolean isSelected, boolean hasFocus,
@@ -584,6 +595,13 @@ final class CatalogTab extends JPanel {
             boolean cmp = isComparison();
             setIcon(null);
             setToolTipText(null);
+            bar = -1;
+            if (c == DetailsTableModel.Column.SHARE) {
+                bar = tableModel.share(item);
+                FolderNode in = tableModel.folder();
+                setToolTipText(Formats.size(tableModel.size(item)) + " of " + Formats.size(in.totalSize(shown))
+                        + " in /" + in.path());
+            }
             setHorizontalAlignment(c.isRightAligned() ? RIGHT : LEFT);
             setFont(c == DetailsTableModel.Column.SHA256 || c == DetailsTableModel.Column.SHA256_1
                     || c == DetailsTableModel.Column.SHA256_2 ? monospaced : t.getFont());
@@ -637,6 +655,27 @@ final class CatalogTab extends JPanel {
             }
             setForeground(fg);
             return this;
+        }
+
+        /** Paints the share bar, if any, left of the right-aligned percentage. */
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (bar < 0) {
+                super.paintComponent(g);
+                return;
+            }
+            g.setColor(getBackground());
+            g.fillRect(0, 0, getWidth(), getHeight());
+            int textRoom = g.getFontMetrics(getFont()).stringWidth(SizeBars.WIDEST_TEXT) + 14;
+            int h = Math.min(12, getHeight() - 6);
+            SizeBars.paint((Graphics2D) g, 6, (getHeight() - h) / 2, getWidth() - 6 - textRoom, h, bar);
+            boolean opaque = isOpaque();
+            setOpaque(false);
+            try {
+                super.paintComponent(g);
+            } finally {
+                setOpaque(opaque);
+            }
         }
 
         /** Whether c shows a value that differs between the two catalogs. */

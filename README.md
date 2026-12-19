@@ -39,6 +39,9 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   modified, type, number of files, SHA-256) on the right. A folder's size, file count and date
   modified (the newest of the files below it) cover everything below it. Back/Forward/Up, an editable address bar,
   sortable columns (folders stay on top), and a context menu to copy names, paths and hashes.
+  The **% of folder** column draws each row's share of the folder as a bar (blue, orange from a
+  quarter, red from a half). Sorting by Size or % of folder puts the largest first and ranks folders
+  and files together; the folder tree's tooltips give each folder's size and share of its parent.
 - **Compare Catalogs** (Ctrl+D): loads a first (older) and a second (newer) catalog. The toolbar
   toggles **Removed**, **Added**, **Modified** and **Unchanged** choose what the explorer shows; they
   can be combined. Every file carries a badge for its change. A folder gets a green dot when it is
