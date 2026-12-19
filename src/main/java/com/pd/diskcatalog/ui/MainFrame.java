@@ -135,9 +135,6 @@ public final class MainFrame extends JFrame {
             KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), new SearchIcon(), e -> showFind());
     private final Action resultsAction = action("Search Results", "Show or hide the search results (F7)",
             KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), null, e -> showResults(!this.resultsShown));
-    private final Action largestAction = action("Largest Items", "List the largest files and folders below the"
-                    + " current folder (F8)", KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0), new BarsIcon(),
-            e -> rankCurrentFolder());
     private final Action exitAction = action("Exit", null, null, null, e -> dispose());
     private final Action backAction = action("Back", "Back (Alt+Left)",
             KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK), new ArrowIcon(ArrowIcon.LEFT),
@@ -177,7 +174,13 @@ public final class MainFrame extends JFrame {
     private final JSplitPane bottomSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
     private boolean resultsShown;
     private boolean largestShown;
-    private boolean bottomPlaced;
+    /** Where the divider above the bottom panes was when they were last hidden; 0 before. */
+    private int bottomDivider;
+    /** Whether the Largest Items pane is shown; shared by the toolbar button and the menu item. */
+    private final JToggleButton.ToggleButtonModel largestModel = new JToggleButton.ToggleButtonModel();
+    private final JToggleButton largestButton = new JToggleButton("Largest Items", new BarsIcon());
+    private final JCheckBoxMenuItem largestItem = new JCheckBoxMenuItem("Largest Items", new BarsIcon());
+    private boolean updatingLargest;
     private boolean bottomSplitPlaced;
     private FindDialog findDialog;
     /** Whether the selected tab shows the treemap; shared by the toolbar button and the menu item. */
@@ -209,6 +212,16 @@ public final class MainFrame extends JFrame {
                 + " areas (Ctrl+T)");
         treemapItem.setModel(treemapModel);
         treemapItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, InputEvent.CTRL_DOWN_MASK));
+        largestModel.addItemListener(e -> {
+            if (updatingLargest) return;
+            if (largestModel.isSelected()) rankCurrentFolder();
+            else showLargest(false);
+        });
+        largestButton.setModel(largestModel);
+        largestButton.setFocusable(false);
+        largestButton.setToolTipText("Show or hide the largest files and folders below the current folder (F8)");
+        largestItem.setModel(largestModel);
+        largestItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0));
 
         setJMenuBar(createMenuBar());
         getContentPane().add(createToolBar(), BorderLayout.NORTH);
@@ -260,7 +273,7 @@ public final class MainFrame extends JFrame {
         view.add(upAction);
         view.addSeparator();
         view.add(treemapItem);
-        view.add(largestAction);
+        view.add(largestItem);
         view.addSeparator();
         JLabel showLabel = new JLabel("  Comparison shows:");
         showLabel.setFont(showLabel.getFont().deriveFont(Font.BOLD));
@@ -318,7 +331,7 @@ public final class MainFrame extends JFrame {
         bar.add(toolButton(compareAction));
         bar.addSeparator();
         bar.add(toolButton(findAction));
-        bar.add(toolButton(largestAction));
+        bar.add(largestButton);
         bar.add(treemapButton);
         bar.addSeparator(new Dimension(18, 0));
 
@@ -433,10 +446,15 @@ public final class MainFrame extends JFrame {
             bottom.add(largestPane, BorderLayout.CENTER);
         }
         boolean any = resultsShown || largestShown;
+        boolean wasShown = bottom.isVisible();
+        // A hidden bottom pane leaves the divider at the very bottom: remember where it was, and
+        // put it back when a pane is shown again, else that pane would get no height.
+        if (wasShown && !any) bottomDivider = mainSplit.getDividerLocation();
         bottom.setVisible(any);
-        if (any && !bottomPlaced) {
-            mainSplit.setDividerLocation(Math.max(150, mainSplit.getHeight() - 260));
-            bottomPlaced = true;
+        if (any && !wasShown) {
+            int height = mainSplit.getHeight();
+            int location = bottomDivider > 0 ? bottomDivider : height - 260;
+            mainSplit.setDividerLocation(Math.max(150, Math.min(location, height - 120)));
         }
         mainSplit.revalidate();
         bottom.revalidate();
@@ -536,7 +554,8 @@ public final class MainFrame extends JFrame {
         }
         for (JComponent c : diffControls) c.setEnabled(cmp);
         findAction.setEnabled(tab != null);
-        largestAction.setEnabled(tab != null);
+        largestButton.setEnabled(tab != null);
+        largestItem.setEnabled(tab != null);
         updateTreemapToggle();
         updateCloseActions();
         setTitle(cat == null ? APP_NAME : cat.root().name() + " — " + APP_NAME);
@@ -894,14 +913,26 @@ public final class MainFrame extends JFrame {
 
     private void showLargest(boolean show) {
         largestShown = show;
+        updatingLargest = true;
+        try {
+            largestModel.setSelected(show); // the toggle follows the pane's ×, too
+        } finally {
+            updatingLargest = false;
+        }
         updateBottom();
         if (!show) view().focusTable();
     }
 
-    /** Lists the largest files and folders below the current folder of the selected tab. */
+    /**
+     * Lists the largest files and folders below the current folder of the selected tab, and shows
+     * them (the toggle, or the pane's Current Folder button).
+     */
     private void rankCurrentFolder() {
         CatalogTab tab = active();
-        if (tab == null || tab.catalog() == null || tab.currentFolder() == null) return;
+        if (tab == null || tab.catalog() == null || tab.currentFolder() == null) {
+            showLargest(largestShown);
+            return;
+        }
         Cursor wait = Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR);
         setCursor(wait);
         try {

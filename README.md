@@ -76,7 +76,7 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   innermost folder, show the item in the details table, or copy its name or path. Rectangles too small
   to see are left out, and the layout is made in the background, so it stays quick for catalogs with
   hundreds of thousands of files. Each tab keeps its own choice of view.
-- **Largest Items** (F8, or the bars button): lists the largest files and the largest folders
+- **Largest Items** (F8, or the Largest Items toggle, which also hides the pane again): lists the largest files and the largest folders
   below the current folder, at any depth, in a pane at the bottom (next to the search results when
   both are open). Each item shows its size and its share of that folder as a bar. A folder whose
   bytes are all in one sub-folder is left out, so the same big folder is not listed again for each
