@@ -9,6 +9,14 @@
     <version>1.0</version>
     <name>Disk Catalog</name>
     <description>Creates CSV catalogs of folder trees, browses them like Explorer and compares two catalogs.</description>
+    <url>https://github.com/paveldanichev/disk-catalog</url>
+
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+        </license>
+    </licenses>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
