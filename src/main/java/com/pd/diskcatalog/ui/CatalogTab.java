@@ -114,11 +114,18 @@ final class CatalogTab extends JPanel {
 
         @Override
         public void selected(Object item) {
-            if (item != null && tableModel.indexOf(item) >= 0) selectRow(item);
-            else table.clearSelection();
+            selectingFromMap = true;
+            try {
+                if (item != null && tableModel.indexOf(item) >= 0) selectRow(item);
+                else table.clearSelection();
+            } finally {
+                selectingFromMap = false;
+            }
         }
     });
     private boolean treemapShown;
+    /** Whether the table's selection is being set from the treemap (which already marks the item). */
+    private boolean selectingFromMap;
 
     CatalogTab(Host host, Action backAction, Action forwardAction, Action upAction, String emptyHint) {
         super(new BorderLayout());
@@ -205,7 +212,10 @@ final class CatalogTab extends JPanel {
             }
         });
         table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) host.tabUpdated(this);
+            if (e.getValueIsAdjusting()) return;
+            // The treemap marks what is selected here; not while it is the one selecting.
+            if (!selectingFromMap) treemap.highlight(selectedRow());
+            host.tabUpdated(this);
         });
         table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openRow");
@@ -461,7 +471,7 @@ final class CatalogTab extends JPanel {
             return;
         }
         navigateTo(node, true);
-        table.requestFocusInWindow();
+        focusTable(); // the treemap when it is shown
     }
 
     private void updateAddress() {

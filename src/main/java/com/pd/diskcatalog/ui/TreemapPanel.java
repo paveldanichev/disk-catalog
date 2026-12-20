@@ -423,7 +423,7 @@ final class TreemapPanel extends JPanel {
                     .sorted(Map.Entry.<FileKinds.Kind, Long>comparingByValue().reversed())
                     .forEach(e -> legend.add(legendLabel(e.getKey().color, e.getKey().label, e.getValue(), total)));
         }
-        JLabel hint = new JLabel("Double-click a folder to open it, a file to open its folder; right-click for more");
+        JLabel hint = new JLabel("Double-click a folder to open it, a file to open its folder; arrow keys select; right-click for more");
         hint.setForeground(UIManager.getColor("Label.disabledForeground"));
         legend.add(hint);
         legend.revalidate();
@@ -499,6 +499,47 @@ final class TreemapPanel extends JPanel {
         selected = t == null ? null : t.item();
         navigator.selected(selected);
         view.repaint();
+    }
+
+    /**
+     * Moves the selection with an arrow key (dx, dy) to the nearest tile on that side in the same
+     * folder; with nothing selected yet, to the largest tile.
+     */
+    private void moveSelection(int dx, int dy) {
+        Layout l = layout;
+        if (l == null || l.folder() != folder || l.tiles().isEmpty()) return;
+        Tile from = tileOf(selected);
+        if (from == null) {
+            select(l.tiles().get(0)); // laid out largest first
+            return;
+        }
+        FolderNode parent = parentOf(from);
+        int fx = from.x() + from.w() / 2;
+        int fy = from.y() + from.h() / 2;
+        Tile best = null;
+        long bestScore = Long.MAX_VALUE;
+        for (Tile t : l.tiles()) {
+            if (t == from || t.depth() != from.depth() || parentOf(t) != parent) continue;
+            int cx = t.x() + t.w() / 2;
+            int cy = t.y() + t.h() / 2;
+            if ((dx != 0 ? (cx - fx) * dx : (cy - fy) * dy) <= 0) continue; // not on that side
+            int along = dx > 0 ? t.x() - (from.x() + from.w()) : dx < 0 ? from.x() - (t.x() + t.w())
+                    : dy > 0 ? t.y() - (from.y() + from.h()) : from.y() - (t.y() + t.h());
+            int gap = dx != 0
+                    ? Math.max(t.y(), from.y()) - Math.min(t.y() + t.h(), from.y() + from.h())
+                    : Math.max(t.x(), from.x()) - Math.min(t.x() + t.w(), from.x() + from.w());
+            long score = (Math.max(0, along) + 2L * Math.max(0, gap)) * 100_000L
+                    + Math.abs(cx - fx) + Math.abs(cy - fy);
+            if (score < bestScore) {
+                bestScore = score;
+                best = t;
+            }
+        }
+        if (best != null) select(best);
+    }
+
+    private static FolderNode parentOf(Tile t) {
+        return t.folder() != null ? t.folder().parent() : t.file().folder();
     }
 
     private String tooltip(Tile t) {
@@ -614,6 +655,21 @@ final class TreemapPanel extends JPanel {
                 @Override
                 public void actionPerformed(ActionEvent e) {
                     openItem(selected);
+                }
+            });
+            bindArrow(KeyEvent.VK_LEFT, -1, 0);
+            bindArrow(KeyEvent.VK_RIGHT, 1, 0);
+            bindArrow(KeyEvent.VK_UP, 0, -1);
+            bindArrow(KeyEvent.VK_DOWN, 0, 1);
+        }
+
+        private void bindArrow(int key, int dx, int dy) {
+            String name = "move" + dx + "," + dy;
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+            getActionMap().put(name, new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    moveSelection(dx, dy);
                 }
             });
         }

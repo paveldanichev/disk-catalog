@@ -15,6 +15,7 @@ import javax.swing.Box;
 import javax.swing.ButtonGroup;
 import javax.swing.ButtonModel;
 import javax.swing.Icon;
+import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
@@ -152,6 +153,7 @@ public final class MainFrame extends JFrame {
         @Override
         public void tabUpdated(CatalogTab tab) {
             if (tab != view()) return;
+            if (transientStatus) updateCatalogStatus(); // a message about the step before
             updateNavActions();
             updateTreemapToggle();
             folderStatus.setText(tab.folderStatusText());
@@ -159,7 +161,7 @@ public final class MainFrame extends JFrame {
 
         @Override
         public void message(CatalogTab tab, String text) {
-            if (tab == view()) catalogStatus.setText(text);
+            if (tab == view()) showTransientStatus(text);
         }
     };
     private final TransferHandler dropHandler = createDropHandler();
@@ -188,9 +190,12 @@ public final class MainFrame extends JFrame {
     private final JToggleButton treemapButton = new JToggleButton("Treemap", new TreemapIcon());
     private final JCheckBoxMenuItem treemapItem = new JCheckBoxMenuItem("Treemap", new TreemapIcon());
     private boolean updatingTreemap;
+    /** Whether the status bar shows a message about one step, to be replaced at the next one. */
+    private boolean transientStatus;
 
     public MainFrame() {
         super(APP_NAME);
+        freeF8();
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         setIconImages(List.of(appIcon(16), appIcon(32), appIcon(48)));
 
@@ -317,6 +322,21 @@ public final class MainFrame extends JFrame {
         return bar;
     }
 
+    /**
+     * Frees F8 for the Largest Items toggle. Swing's tables take F8 to move the focus to their
+     * header, and its split panes to start resizing with the arrow keys; both bindings are looked
+     * up before the menu shortcuts, so F8 would never reach the menu. Those rarely used keys are
+     * dropped from the look and feel's key maps, which every table and split pane shares.
+     */
+    static void freeF8() {
+        KeyStroke f8 = KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0);
+        for (Object key : new ArrayList<>(UIManager.getLookAndFeelDefaults().keySet())) {
+            if (key instanceof String name && name.contains("InputMap") && UIManager.get(name) instanceof InputMap map) {
+                map.remove(f8);
+            }
+        }
+    }
+
     /** The diff toggles in the order they are shown. */
     private static List<DiffStatus> toggleOrder() {
         return List.of(DiffStatus.REMOVED, DiffStatus.ADDED, DiffStatus.MODIFIED, DiffStatus.UNCHANGED);
@@ -325,6 +345,7 @@ public final class MainFrame extends JFrame {
     private JToolBar createToolBar() {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
+        bar.setLayout(new WrapLayout()); // a second row when the window is too narrow for one
         bar.setRollover(true);
         bar.add(toolButton(openAction));
         bar.add(toolButton(createAction));
@@ -428,6 +449,10 @@ public final class MainFrame extends JFrame {
         bottomSplit.setBorder(BorderFactory.createEmptyBorder());
         bottomSplit.setDividerSize(6);
         bottom.setVisible(false);
+        // A smaller window takes the height from the bottom panes too once the tabs are down to
+        // this, rather than squeezing the explorer to nothing. Both fit in the smallest window.
+        center.setMinimumSize(new Dimension(0, 160));
+        bottom.setMinimumSize(new Dimension(0, 80));
         resultsPane.setTransferHandler(dropHandler);
         largestPane.setTransferHandler(dropHandler);
         return mainSplit;
@@ -574,6 +599,7 @@ public final class MainFrame extends JFrame {
     /** Shows a loaded catalog or comparison in target, or in a new tab when target is null. */
     private void showCatalog(CatalogTree tree, List<Path> sources, CatalogTab target) {
         CatalogTab tab = target;
+        boolean reranked = false;
         if (tab == null) {
             CatalogTab created = new CatalogTab(host, backAction, forwardAction, upAction, "");
             created.setDropHandler(dropHandler);
@@ -583,13 +609,14 @@ public final class MainFrame extends JFrame {
             tab = created;
         } else {
             resultsPane.forget(tab); // its hits belong to the catalog read before
-            largestPane.forget(tab);
+            reranked = largestPane.forget(tab);
             Set<DiffStatus> shown = tab.shown();
             tab.setCatalog(tree, sources, shown != null ? shown : shownToggles());
         }
         updateTabHeader(tab);
         if (tabs.getSelectedComponent() == tab) tabSelected();
         else tabs.setSelectedComponent(tab); // tabSelected() follows
+        if (reranked) largestFollow(); // the largest items of the catalog read again
         tab.focusTable();
         if (!tree.warnings().isEmpty()) {
             List<String> w = tree.warnings();
@@ -634,22 +661,25 @@ public final class MainFrame extends JFrame {
         if (i < 0) return;
         tabs.removeTabAt(i);
         resultsPane.forget(tab);
-        largestPane.forget(tab);
+        boolean ranked = largestPane.forget(tab);
         tab.release();
         tabSelected();
+        if (ranked) largestFollow();
     }
 
     /** Closes every tab but keep (all of them when keep is null). */
     private void closeAllTabs(CatalogTab keep) {
+        boolean ranked = false;
         for (int i = tabs.getTabCount() - 1; i >= 0; i--) {
             CatalogTab tab = (CatalogTab) tabs.getComponentAt(i);
             if (tab == keep) continue;
             tabs.removeTabAt(i);
             resultsPane.forget(tab);
-            largestPane.forget(tab);
+            ranked |= largestPane.forget(tab);
             tab.release();
         }
         tabSelected();
+        if (ranked) largestFollow();
     }
 
     /** The open tab of a single catalog read from csv, or null. */
@@ -789,6 +819,7 @@ public final class MainFrame extends JFrame {
         CatalogTab tab = active();
         if (tab == null || !tab.isComparison()) return;
         tab.setShown(shownToggles());
+        largestPane.rerank(tab); // its items follow the changes shown
         updateCatalogStatus();
     }
 
@@ -803,6 +834,7 @@ public final class MainFrame extends JFrame {
             cat.setCriterion(criterion);
             updateToggleCounts();
             tab.refilter();
+            largestPane.rerank(tab);
             updateCatalogStatus();
         } finally {
             setCursor(Cursor.getDefaultCursor());
@@ -945,13 +977,23 @@ public final class MainFrame extends JFrame {
         showLargest(true);
     }
 
+    /**
+     * After the tab of the largest items was closed or read again: lists those of the selected
+     * tab's folder instead, or hides the pane when no tab is left.
+     */
+    private void largestFollow() {
+        if (!largestShown) return;
+        if (active() != null) rankCurrentFolder();
+        else showLargest(false);
+    }
+
     /** Shows a search hit in the explorer of the tab it was found in. */
     private void reveal(CatalogTab tab, NameSearch.Hit hit) {
         if (tabs.indexOfComponent(tab) < 0) return;
         if (tabs.getSelectedComponent() != tab) tabs.setSelectedComponent(tab);
         if (!tab.reveal(hit)) {
             Toolkit.getDefaultToolkit().beep();
-            catalogStatus.setText("\"" + hit.name() + "\" is not shown with the changes chosen in the toolbar");
+            showTransientStatus("\"" + hit.name() + "\" is not shown with the changes chosen in the toolbar");
         }
     }
 
@@ -977,7 +1019,15 @@ public final class MainFrame extends JFrame {
         upAction.setEnabled(v.canGoUp());
     }
 
+    /** A message in the status bar until the next step in the tab (navigating, selecting). */
+    private void showTransientStatus(String text) {
+        unreadableLink.setVisible(false);
+        catalogStatus.setText(text);
+        transientStatus = true;
+    }
+
     private void updateCatalogStatus() {
+        transientStatus = false;
         unreadableLink.setVisible(false);
         CatalogTree catalog = catalog();
         if (catalog == null) {

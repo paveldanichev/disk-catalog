@@ -19,6 +19,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
+import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.UIManager;
@@ -30,6 +31,7 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Toolkit;
@@ -63,8 +65,8 @@ final class LargestItemsPane extends JPanel {
     private final JComboBox<Integer> limitBox = new JComboBox<>(LIMITS);
     private final ItemsModel filesModel = new ItemsModel(false);
     private final ItemsModel foldersModel = new ItemsModel(true);
-    private final JTable filesTable = new JTable(filesModel);
-    private final JTable foldersTable = new JTable(foldersModel);
+    private final JTable filesTable = new ItemsTable(filesModel);
+    private final JTable foldersTable = new ItemsTable(foldersModel);
     private final JLabel filesLabel = new JLabel("Files");
     private final JLabel foldersLabel = new JLabel("Folders");
     private final JSplitPane split;
@@ -96,7 +98,7 @@ final class LargestItemsPane extends JPanel {
         JButton refresh = new JButton("Current Folder");
         refresh.setFocusable(false);
         refresh.setMargin(new java.awt.Insets(1, 6, 1, 6));
-        refresh.setToolTipText("List the largest items below the folder shown in the selected tab (F8)");
+        refresh.setToolTipText("List the largest items below the folder shown in the selected tab");
         refresh.addActionListener(e -> rankCurrent.run());
         header.add(title);
         header.add(Box.createHorizontalStrut(8));
@@ -124,12 +126,10 @@ final class LargestItemsPane extends JPanel {
         table.setShowGrid(false);
         table.setIntercellSpacing(new Dimension(0, 0));
         table.setRowHeight(Math.max(20, table.getRowHeight()));
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.getTableHeader().setReorderingAllowed(false);
         table.setDefaultRenderer(Object.class, new Renderer(model));
-        int[] widths = model.folders ? new int[]{40, 80, 150, 75, 180, 400} : new int[]{40, 80, 150, 180, 400};
-        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        sizeColumns(table, model);
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -168,6 +168,45 @@ final class LargestItemsPane extends JPanel {
         return p;
     }
 
+    /**
+     * Gives the number columns the width their widest text needs, so they are never cut off; the
+     * name and the folder take what is left, and a pane too narrow for all scrolls sideways.
+     */
+    private static void sizeColumns(JTable table, ItemsModel model) {
+        FontMetrics fm = table.getFontMetrics(table.getFont());
+        FontMetrics hfm = table.getFontMetrics(table.getTableHeader().getFont());
+        int pad = 12 + 8; // the cell border on both sides, and some air
+        for (int c = 0; c < model.getColumnCount(); c++) {
+            javax.swing.table.TableColumn column = table.getColumnModel().getColumn(c);
+            int header = hfm.stringWidth(model.getColumnName(c)) + pad;
+            if (model.isNameColumn(c) || c == model.getColumnCount() - 1) {
+                int pref = model.isNameColumn(c) ? 180 : 360;
+                column.setMinWidth(Math.max(header, 90));
+                column.setPreferredWidth(pref);
+                continue;
+            }
+            String[] samples = switch (c) {
+                case 0 -> new String[]{"10,000"};
+                case 1 -> new String[]{"1023 bytes", "99.9 MB", "1023 MB"};
+                case 2 -> new String[]{"100.0 %", "<0.1 %"};
+                default -> new String[]{"9,999,999"}; // the file count of a folder
+            };
+            int text = 0;
+            for (String s : samples) text = Math.max(text, fm.stringWidth(s));
+            int width = Math.max(header, text + pad);
+            if (model.isShareColumn(c)) {
+                width = Math.max(width, 110); // room for the bar beside the number
+                column.setMinWidth(width);
+                column.setPreferredWidth(Math.max(width, 130));
+                column.setMaxWidth(260);
+            } else {
+                column.setMinWidth(width);
+                column.setPreferredWidth(width);
+                column.setMaxWidth(width + 40);
+            }
+        }
+    }
+
     /** How many files and how many folders to list. */
     int limit() {
         return (Integer) limitBox.getSelectedItem();
@@ -182,6 +221,9 @@ final class LargestItemsPane extends JPanel {
         title.setText("Largest items below /" + r.start().path());
         subtitle.setText("in " + ranking.catalog().root().name() + " — " + Formats.size(r.total())
                 + (ranking.shown() != null ? " of the changes shown" : ""));
+        if (r.files().isEmpty() && r.folders().isEmpty()) {
+            subtitle.setText(subtitle.getText() + " — no file below has a size");
+        }
         filesLabel.setText("Files (" + Formats.count(r.files().size()) + ")");
         foldersLabel.setText("Folders (" + Formats.count(r.folders().size()) + ")");
         if (!splitPlaced && getWidth() > 0) {
@@ -192,9 +234,12 @@ final class LargestItemsPane extends JPanel {
         foldersTable.scrollRectToVisible(new java.awt.Rectangle(0, 0, 1, 1));
     }
 
-    /** Drops the ranking of a tab that was closed or whose catalog was read again. */
-    void forget(CatalogTab tab) {
-        if (ranking == null || ranking.tab() != tab) return;
+    /**
+     * Drops the ranking of a tab that was closed or whose catalog was read again; true when it
+     * was that tab's.
+     */
+    boolean forget(CatalogTab tab) {
+        if (ranking == null || ranking.tab() != tab) return false;
         ranking = null;
         filesModel.set(null, null);
         foldersModel.set(null, null);
@@ -202,6 +247,19 @@ final class LargestItemsPane extends JPanel {
         subtitle.setText("");
         filesLabel.setText("Files");
         foldersLabel.setText("Folders");
+        return true;
+    }
+
+    /**
+     * Ranks the same folder again when the ranking is of tab, with the changes the tab shows now
+     * (after the toolbar toggles or the "Modified by" criterion changed).
+     */
+    void rerank(CatalogTab tab) {
+        if (ranking == null || ranking.tab() != tab) return;
+        Set<DiffStatus> shown = tab.shown();
+        ranking = new Ranking(tab, ranking.catalog(), shown == null ? null : java.util.EnumSet.copyOf(shown),
+                ranking.result());
+        rerank();
     }
 
     /** Ranks the same folder again, e.g. for another limit. */
@@ -252,6 +310,25 @@ final class LargestItemsPane extends JPanel {
     }
 
     // ================================================================ table
+
+    /**
+     * Fills the width of its pane, unless the pane is narrower than the columns need: then it
+     * keeps that width and scrolls sideways, rather than cutting the sizes off.
+     */
+    private static final class ItemsTable extends JTable {
+        ItemsTable(ItemsModel model) {
+            super(model);
+            setAutoResizeMode(AUTO_RESIZE_SUBSEQUENT_COLUMNS);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            if (!(getParent() instanceof JViewport viewport)) return true;
+            int needed = 0;
+            for (int c = 0; c < getColumnCount(); c++) needed += getColumnModel().getColumn(c).getMinWidth();
+            return viewport.getWidth() >= needed;
+        }
+    }
 
     /** The ranked files or folders: rank, size, share, (file count,) name and the folder it is in. */
     private static final class ItemsModel extends AbstractTableModel {

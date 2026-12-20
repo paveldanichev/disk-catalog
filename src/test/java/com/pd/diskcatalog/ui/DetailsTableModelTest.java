@@ -1,9 +1,12 @@
 package com.pd.diskcatalog.ui;
 
 import com.pd.diskcatalog.model.CatalogTree;
+import com.pd.diskcatalog.model.DiffStatus;
+import com.pd.diskcatalog.model.ModifiedCriterion;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -70,7 +73,49 @@ class DetailsTableModelTest {
         DetailsTableModel m = new DetailsTableModel();
         m.setFolder(CATALOG.root(), null);
         m.sortBy(column(m, DetailsTableModel.Column.SHARE));
-        // The unreadable file counts as 0 bytes for its share.
         assertEquals(List.of("big.iso", "photos", "docs", "small.txt", "unknown.bin"), names(m));
+        m.sortBy(column(m, DetailsTableModel.Column.SHARE));
+        assertEquals(List.of("small.txt", "docs", "photos", "big.iso", "unknown.bin"), names(m), "unknown last");
+    }
+
+    @Test
+    void anUnreadableFileHasNoShare() {
+        DetailsTableModel m = new DetailsTableModel();
+        m.setFolder(CATALOG.root(), null);
+        int share = column(m, DetailsTableModel.Column.SHARE);
+        assertEquals("", m.getValueAt(names(m).indexOf("unknown.bin"), share), "blank, like its Size");
+        assertEquals("5.0 %", m.getValueAt(names(m).indexOf("small.txt"), share));
+    }
+
+    private static String[] row(String path, String size, String hash) {
+        String[] r = row(path, size);
+        r[5] = hash;
+        return r;
+    }
+
+    /** keep/ is in both, gone/ only in the first catalog, new/ only in the second. */
+    private static final CatalogTree COMPARISON = CatalogTree.compare(
+            "1.csv", List.of(row("keep/a.bin", "100", H), row("gone/x.bin", "500", H), row("root.bin", "50", H)),
+            "2.csv", List.of(row("keep/a.bin", "100", H), row("new/y.bin", "300", H),
+                    row("root.bin", "900", "2".repeat(64))),
+            ModifiedCriterion.HASH);
+
+    @Test
+    void inAComparisonEachSizeColumnSortsFoldersByThatCatalog() {
+        DetailsTableModel m = new DetailsTableModel();
+        m.setColumns(DetailsTableModel.COMPARE_COLUMNS);
+        m.setFolder(COMPARISON.root(), EnumSet.allOf(DiffStatus.class));
+
+        m.sortBy(column(m, DetailsTableModel.Column.SIZE_1));
+        assertEquals(List.of("gone", "keep", "root.bin", "new"), names(m), "new/ is not in the first: last");
+        m.sortBy(column(m, DetailsTableModel.Column.SIZE_2));
+        assertEquals(List.of("root.bin", "new", "keep", "gone"), names(m), "gone/ is not in the second: last");
+
+        int size1 = column(m, DetailsTableModel.Column.SIZE_1);
+        int size2 = column(m, DetailsTableModel.Column.SIZE_2);
+        assertEquals("100 bytes", m.getValueAt(names(m).indexOf("keep"), size1));
+        assertEquals("", m.getValueAt(names(m).indexOf("new"), size1));
+        assertEquals("300 bytes", m.getValueAt(names(m).indexOf("new"), size2));
+        assertEquals("", m.getValueAt(names(m).indexOf("gone"), size2));
     }
 }

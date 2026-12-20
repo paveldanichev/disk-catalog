@@ -47,7 +47,9 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   can be combined. Every file carries a badge for its change. A folder gets a green dot when it is
   new (only in the second catalog), a red dot when it was removed (only in the first), and a half
   green, half red dot for a mix of changes inside. And
-  the table shows both sides' size, time and hash. A file in both catalogs is modified according to
+  the table shows both sides' size, time and hash; a folder's *Size (1st)* and *Size (2nd)* are the
+  bytes of its shown files in each catalog, so sorting by either ranks the folders by that catalog
+  (a folder missing from it last). A file in both catalogs is modified according to
   either **path + hash** or **path + size + modification time**, switchable at any time. Rows with no
   hash are compared by size and time.
 - **Base folders**: each catalog of a comparison can be narrowed to one of its folders (typed, or
@@ -71,7 +73,8 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   its size, nested in the rectangles of its folders, so the largest files and folders are the largest
   areas. Files are coloured by kind (video, images, audio, archives and disk images, documents,
   programs and code, other), and in a comparison by change; the legend below gives each colour's
-  total. Hovering shows a file's or folder's path, size and share; a click selects it. A double click
+  total. Hovering shows a file's or folder's path, size and share; a click (or an arrow key, which
+  moves to the neighbouring rectangle in the same folder) selects it, in the details table too. A double click
   (or Enter) opens what was clicked, as in the details table: a folder opens, a file opens its folder
   with the file selected; Back/Up return. Right-click to open the same way, show the item in the
   details table, or copy its name or path. Rectangles too small
@@ -83,7 +86,8 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   bytes are all in one sub-folder is left out, so the same big folder is not listed again for each
   of its parents. Choose the top 100, 1,000 or 10,000; *Current Folder* ranks the folder shown now.
   Clicking an item (or Enter) shows it in the explorer; right-click to copy names or paths. In a
-  comparison only the changes shown in the toolbar are ranked.
+  comparison only the changes shown in the toolbar are ranked, and the list follows the toggles.
+  Closing the tab of the list shows the largest items of the tab selected next.
 - Drop one CSV on the window to open it, or two to compare them.
 
 For catalogs with millions of files, give the JVM more memory, e.g. `java -Xmx4g -jar ...`.

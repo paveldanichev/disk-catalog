@@ -185,7 +185,9 @@ final class DetailsTableModel extends AbstractTableModel {
         if (row instanceof FolderNode f) {
             return switch (c) {
                 case NAME -> f.name();
-                case SIZE, SIZE_1, SIZE_2, SHARE -> f.totalSize(shown);
+                case SIZE, SHARE -> f.totalSize(shown);
+                case SIZE_1 -> f.sideSize(shown, false); // null when the folder is new: sorted last
+                case SIZE_2 -> f.sideSize(shown, true);
                 case ITEMS -> (long) f.totalFiles(shown);
                 case CHANGE -> changeSortKey(f);
                 case MODIFIED, MODIFIED_1, MODIFIED_2 -> folderModified(f, c);
@@ -199,7 +201,7 @@ final class DetailsTableModel extends AbstractTableModel {
             case SIZE -> e.current().size();
             case SIZE_1 -> e.first() == null ? null : e.first().size();
             case SIZE_2 -> e.second() == null ? null : e.second().size();
-            case SHARE -> e.current().sizeOrZero();
+            case SHARE -> e.current().size(); // unknown sizes last, like the Size column
             case MODIFIED -> e.current().modified();
             case MODIFIED_1 -> e.first() == null ? null : e.first().modified();
             case MODIFIED_2 -> e.second() == null ? null : e.second().modified();
@@ -241,7 +243,10 @@ final class DetailsTableModel extends AbstractTableModel {
     public Object getValueAt(int rowIndex, int columnIndex) {
         Object row = rows.get(rowIndex);
         Column c = columns.get(columnIndex);
-        if (c == Column.SHARE) return SizeBars.percent(share(row));
+        if (c == Column.SHARE) {
+            boolean unknown = row instanceof FileEntry e && e.current().size() == null;
+            return unknown ? "" : SizeBars.percent(share(row)); // blank like its Size cell
+        }
         if (row instanceof FolderNode f) return folderText(f, c);
         return fileText((FileEntry) row, c);
     }
@@ -251,6 +256,10 @@ final class DetailsTableModel extends AbstractTableModel {
             case NAME -> f.name();
             case TYPE -> "File folder";
             case SIZE -> Formats.size(f.totalSize(shown));
+            case SIZE_1, SIZE_2 -> {
+                Long size = f.sideSize(shown, c == Column.SIZE_2);
+                yield size == null ? "" : Formats.size(size);
+            }
             case ITEMS -> Formats.count(f.totalFiles(shown));
             case CHANGE -> changeSummary(f);
             case MODIFIED, MODIFIED_1, MODIFIED_2 -> {

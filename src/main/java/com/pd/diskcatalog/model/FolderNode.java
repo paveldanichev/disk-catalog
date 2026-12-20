@@ -34,6 +34,9 @@ public final class FolderNode {
     private int totalFolders;
     private final int[] filesByStatus = new int[STATUSES];
     private final long[] sizeByStatus = new long[STATUSES];
+    /** Bytes per status on each side of a comparison (a removed file has no second side). */
+    private final long[] firstSizeByStatus = new long[STATUSES];
+    private final long[] secondSizeByStatus = new long[STATUSES];
     private int countedFiles;
     private long countedSize;
     /** The newest modification time below this folder; per status and side in a comparison. */
@@ -113,6 +116,24 @@ public final class FolderNode {
         long n = 0;
         for (DiffStatus s : shown) n += sizeByStatus[s.ordinal()];
         return n;
+    }
+
+    /**
+     * Bytes on one side of a comparison in the files below this folder whose status is in shown
+     * (every status when shown is null); null when none of those files is in that side's catalog,
+     * as for a folder that was added (first side) or removed (second side).
+     */
+    public Long sideSize(Set<DiffStatus> shown, boolean secondSide) {
+        DiffStatus absent = secondSide ? DiffStatus.REMOVED : DiffStatus.ADDED;
+        long[] sizes = secondSide ? secondSizeByStatus : firstSizeByStatus;
+        long n = 0;
+        boolean any = false;
+        for (DiffStatus s : shown == null ? EnumSet.allOf(DiffStatus.class) : shown) {
+            if (s == absent || filesByStatus[s.ordinal()] == 0) continue;
+            any = true;
+            n += sizes[s.ordinal()];
+        }
+        return any ? n : null;
     }
 
     /**
@@ -211,6 +232,8 @@ public final class FolderNode {
         totalFolders = folders.size();
         Arrays.fill(filesByStatus, 0);
         Arrays.fill(sizeByStatus, 0);
+        Arrays.fill(firstSizeByStatus, 0);
+        Arrays.fill(secondSizeByStatus, 0);
         latestModified = null;
         Arrays.fill(latestFirstByStatus, null);
         Arrays.fill(latestSecondByStatus, null);
@@ -222,6 +245,8 @@ public final class FolderNode {
                 int s = f.status().ordinal();
                 filesByStatus[s]++;
                 sizeByStatus[s] += size;
+                if (f.first() != null) firstSizeByStatus[s] += f.first().sizeOrZero();
+                if (f.second() != null) secondSizeByStatus[s] += f.second().sizeOrZero();
                 if (f.first() != null) latestFirstByStatus[s] = later(latestFirstByStatus[s], f.first().modified());
                 if (f.second() != null) latestSecondByStatus[s] = later(latestSecondByStatus[s], f.second().modified());
             }
@@ -235,6 +260,8 @@ public final class FolderNode {
             for (int i = 0; i < STATUSES; i++) {
                 filesByStatus[i] += sub.filesByStatus[i];
                 sizeByStatus[i] += sub.sizeByStatus[i];
+                firstSizeByStatus[i] += sub.firstSizeByStatus[i];
+                secondSizeByStatus[i] += sub.secondSizeByStatus[i];
                 latestFirstByStatus[i] = later(latestFirstByStatus[i], sub.latestFirstByStatus[i]);
                 latestSecondByStatus[i] = later(latestSecondByStatus[i], sub.latestSecondByStatus[i]);
             }
