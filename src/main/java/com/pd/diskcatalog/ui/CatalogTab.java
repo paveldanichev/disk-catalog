@@ -303,7 +303,7 @@ final class CatalogTab extends JPanel {
         treeModel = new FolderTreeModel();
         treeModel.setRoot(tree.root(), shown);
         this.tree.setModel(treeModel);
-        table.setHint(cmp ? "Nothing in this folder has the changes chosen in the toolbar." : "This folder is empty.");
+        updateHint();
         navigateTo(tree.root(), false);
         this.tree.expandRow(0);
     }
@@ -406,10 +406,34 @@ final class CatalogTab extends JPanel {
         Object selected = sameFolder ? selectedRow() : null;
         tableModel.setFolder(target, shown);
         treemap.setFolder(target, shown, isComparison());
+        updateHint();
         if (selected != null) selectRow(selected);
         else if (tableModel.getRowCount() > 0) table.scrollRectToVisible(new Rectangle(0, 0, 1, 1));
         updateAddress();
         host.tabUpdated(this);
+    }
+
+    /**
+     * What the empty table says: in a comparison, that nothing differs at all, or how many files
+     * of the folder the toolbar toggles hide.
+     */
+    private void updateHint() {
+        if (catalog == null || current == null) return;
+        if (!isComparison()) {
+            table.setHint("This folder is empty.");
+            return;
+        }
+        FolderNode root = catalog.root();
+        int hidden = current.totalFiles() - current.totalFiles(shown);
+        if (!root.hasChanges() && root.totalFiles() > 0) {
+            table.setHint("The two catalogs are the same: all " + Formats.plural(root.totalFiles(), "file is",
+                    "files are") + " unchanged. Turn on Unchanged in the toolbar to see them.");
+        } else if (hidden > 0) {
+            table.setHint("Nothing in this folder has the changes chosen in the toolbar ("
+                    + Formats.plural(hidden, "file", "files") + " hidden).");
+        } else {
+            table.setHint("Nothing in this folder has the changes chosen in the toolbar.");
+        }
     }
 
     void goBack() {

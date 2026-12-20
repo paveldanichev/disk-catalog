@@ -53,7 +53,8 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   either **path + hash** or **path + size + modification time**, switchable at any time. Rows with no
   hash are compared by size and time.
 - **Base folders**: each catalog of a comparison can be narrowed to one of its folders (typed, or
-  chosen from the catalog's folder tree with *Choose…*). Only the files below it are compared, with
+  chosen from the catalog's folder tree with *Choose…*); a folder that is not in its catalog is
+  reported before the dialog closes. Only the files below it are compared, with
   paths relative to it, so e.g. `/Photos` of one disk can be compared with `/Backup/Photos` of
   another. The toolbar buttons right of *Modified by* (and the View menu) change the base folders of
   the open comparison without reading the CSV files again.
@@ -88,7 +89,7 @@ java -jar target/disk-catalog-1.0.jar [-c|--continue] [-r|--retry] [--nohash] <r
   Clicking an item (or Enter) shows it in the explorer; right-click to copy names or paths. In a
   comparison only the changes shown in the toolbar are ranked, and the list follows the toggles.
   Closing the tab of the list shows the largest items of the tab selected next.
-- Drop one CSV on the window to open it, or two to compare them.
+- Drop one CSV on the window to open it, two to compare them, or a folder to create a catalog of it.
 
 For catalogs with millions of files, give the JVM more memory, e.g. `java -Xmx4g -jar ...`.
 

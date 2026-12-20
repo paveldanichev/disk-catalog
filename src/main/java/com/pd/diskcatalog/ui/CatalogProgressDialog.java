@@ -234,7 +234,7 @@ final class CatalogProgressDialog extends JDialog {
         getContentPane().add(center, BorderLayout.CENTER);
         getContentPane().add(buttons, BorderLayout.SOUTH);
         pack();
-        setLocationRelativeTo(owner);
+        Screens.placeRelativeTo(this, owner);
 
         timer = new Timer(100, e -> refresh());
     }
@@ -284,8 +284,10 @@ final class CatalogProgressDialog extends JDialog {
             case CONTINUE -> "Run Continue again later to pick up where it stopped.";
             default -> "The CSV keeps the rows written so far; run Continue later to complete it.";
         };
-        if (JOptionPane.showConfirmDialog(this, "Stop creating the catalog?\n" + what, "Cancel",
-                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION) {
+        int answer = JOptionPane.showConfirmDialog(this, "Stop creating the catalog?\n" + what, "Cancel",
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        // The run may have ended while the question was open: then there is nothing left to stop.
+        if (answer == JOptionPane.YES_OPTION && !finished) {
             listener.cancelled = true;
             cancelButton.setEnabled(false);
             phaseLabel.setText("Cancelling…");

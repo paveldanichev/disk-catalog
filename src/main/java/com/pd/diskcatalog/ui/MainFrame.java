@@ -86,7 +86,7 @@ public final class MainFrame extends JFrame {
     private static final String APP_NAME = "Disk Catalog";
     private static final String PREF_OPEN_DIR = "open.dir";
     private static final String EMPTY_HINT =
-            "Open a catalog (Ctrl+O), create one (Ctrl+N), or compare two catalogs (Ctrl+D). You can also drop CSV files here.";
+            "Open a catalog (Ctrl+O), create one (Ctrl+N), or compare two catalogs (Ctrl+D). You can also drop CSV files or a folder here.";
     private static final int MAX_TAB_TITLE = 40;
     private static final String EMPTY_CARD = "empty";
     private static final String TABS_CARD = "tabs";
@@ -743,7 +743,12 @@ public final class MainFrame extends JFrame {
     }
 
     private void createCatalog() {
-        CatalogJob job = CreateCatalogDialog.show(this, prefs);
+        createCatalog(null);
+    }
+
+    /** Asks how to catalog a folder (the one given, else the last one used), then runs it. */
+    private void createCatalog(Path root) {
+        CatalogJob job = CreateCatalogDialog.show(this, prefs, root);
         if (job == null) return;
         CatalogProgressDialog.run(this, job, this::openCatalog);
     }
@@ -1088,7 +1093,7 @@ public final class MainFrame extends JFrame {
 
     // ================================================================ drag and drop, about
 
-    /** Dropping one CSV opens it in a tab; dropping two compares them. */
+    /** Dropping one CSV opens it in a tab, two compares them, and a folder offers to catalog it. */
     private TransferHandler createDropHandler() {
         return new TransferHandler() {
             @Override
@@ -1102,14 +1107,21 @@ public final class MainFrame extends JFrame {
                 try {
                     @SuppressWarnings("unchecked")
                     List<File> files = (List<File>) support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
-                    if (files.size() == 1) {
+                    boolean folders = files.stream().anyMatch(File::isDirectory);
+                    if (files.size() == 1 && folders) {
+                        // A folder: offer to catalog it.
+                        java.awt.EventQueue.invokeLater(() -> createCatalog(files.get(0).toPath()));
+                    } else if (files.isEmpty() || files.size() > 2 || folders) {
+                        java.awt.EventQueue.invokeLater(() -> JOptionPane.showMessageDialog(MainFrame.this,
+                                "Drop one catalog CSV to open it, two to compare them, or one folder to create a"
+                                        + " catalog of it.", APP_NAME, JOptionPane.INFORMATION_MESSAGE));
+                        return false;
+                    } else if (files.size() == 1) {
                         openCatalog(files.get(0).toPath());
                     } else if (files.size() == 2) {
                         List<File> sorted = new ArrayList<>(files);
                         sorted.sort(java.util.Comparator.comparingLong(File::lastModified));
                         java.awt.EventQueue.invokeLater(() -> compare(sorted.get(0).toPath(), sorted.get(1).toPath()));
-                    } else {
-                        return false;
                     }
                     return true;
                 } catch (Exception e) {
