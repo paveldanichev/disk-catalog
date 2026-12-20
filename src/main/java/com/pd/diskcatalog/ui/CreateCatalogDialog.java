@@ -149,12 +149,16 @@ final class CreateCatalogDialog extends JDialog {
         rootField.setText(prefs.get(PREF_ROOT, ""));
         pack();
         setMinimumSize(new Dimension(Math.max(getWidth(), 620), getHeight()));
-        setLocationRelativeTo(owner);
+        Screens.placeRelativeTo(this, owner);
     }
 
-    /** Shows the dialog; returns the chosen job, or null if cancelled. */
-    static CatalogJob show(Window owner, Preferences prefs) {
+    /**
+     * Shows the dialog, with the folder to catalog filled in when given (else the last one used);
+     * returns the chosen job, or null if cancelled.
+     */
+    static CatalogJob show(Window owner, Preferences prefs, Path root) {
         CreateCatalogDialog d = new CreateCatalogDialog(owner, prefs);
+        if (root != null) d.rootField.setText(root.toAbsolutePath().toString());
         d.setVisible(true);
         return d.result;
     }

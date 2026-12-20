@@ -196,5 +196,6 @@ final class FindDialog extends JDialog {
         int x = owner.x + owner.width - getWidth() - 40;
         int y = owner.y + 110;
         setLocation(new Point(Math.max(owner.x, x), y));
+        Screens.keepOnScreen(this);
     }
 }

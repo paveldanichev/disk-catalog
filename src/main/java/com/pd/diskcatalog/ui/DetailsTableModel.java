@@ -25,6 +25,7 @@ final class DetailsTableModel extends AbstractTableModel {
         SIZE("Size", 90),
         SIZE_1("Size (1st)", 90),
         SIZE_2("Size (2nd)", 90),
+        SHARE("% of folder", 130),
         MODIFIED("Date modified", 140),
         MODIFIED_1("Modified (1st)", 140),
         MODIFIED_2("Modified (2nd)", 140),
@@ -43,14 +44,24 @@ final class DetailsTableModel extends AbstractTableModel {
         }
 
         boolean isRightAligned() {
-            return this == SIZE || this == SIZE_1 || this == SIZE_2 || this == ITEMS;
+            return this == SIZE || this == SIZE_1 || this == SIZE_2 || this == SHARE || this == ITEMS;
+        }
+
+        /** Whether the column sorts by size, so that folders and files are ranked together. */
+        boolean isSizeColumn() {
+            return this == SIZE || this == SIZE_1 || this == SIZE_2 || this == SHARE;
+        }
+
+        /** Whether a first click sorts the largest values first. */
+        boolean sortsDescendingFirst() {
+            return isSizeColumn() || this == ITEMS;
         }
     }
 
     static final List<Column> BROWSE_COLUMNS = List.of(
-            Column.NAME, Column.SIZE, Column.MODIFIED, Column.TYPE, Column.ITEMS, Column.SHA256);
+            Column.NAME, Column.SIZE, Column.SHARE, Column.MODIFIED, Column.TYPE, Column.ITEMS, Column.SHA256);
     static final List<Column> COMPARE_COLUMNS = List.of(
-            Column.NAME, Column.CHANGE, Column.SIZE_1, Column.SIZE_2, Column.MODIFIED_1, Column.MODIFIED_2,
+            Column.NAME, Column.CHANGE, Column.SIZE_1, Column.SIZE_2, Column.SHARE, Column.MODIFIED_1, Column.MODIFIED_2,
             Column.TYPE, Column.ITEMS, Column.SHA256_1, Column.SHA256_2);
 
     private List<Column> columns = BROWSE_COLUMNS;
@@ -110,13 +121,16 @@ final class DetailsTableModel extends AbstractTableModel {
         return ascending;
     }
 
-    /** Sorts by the column, or reverses the order when it is already the sort column. */
+    /**
+     * Sorts by the column, or reverses the order when it is already the sort column. Sizes and
+     * file counts sort the largest first on the first click.
+     */
     void sortBy(int column) {
         if (column == sortColumn) {
             ascending = !ascending;
         } else {
             sortColumn = column;
-            ascending = true;
+            ascending = !columns.get(column).sortsDescendingFirst();
         }
         sortRows();
         fireTableDataChanged();
@@ -124,19 +138,40 @@ final class DetailsTableModel extends AbstractTableModel {
 
     private void sortRows() {
         Column c = columns.get(sortColumn);
-        Comparator<Object> byColumn = (a, b) -> compareValues(sortKey(a, c), sortKey(b, c));
-        Comparator<Object> byName = (a, b) -> FolderNode.NAME_ORDER.compare(name(a), name(b));
-        Comparator<Object> order = byColumn.thenComparing(byName);
-        if (!ascending) order = order.reversed();
+        int dir = ascending ? 1 : -1;
+        Comparator<Object> order = (a, b) -> {
+            Object ka = sortKey(a, c);
+            Object kb = sortKey(b, c);
+            if (ka == null || kb == null) {
+                if (ka != kb) return ka == null ? 1 : -1; // unknown values last in both directions
+            } else {
+                int r = compareValues(ka, kb);
+                if (r != 0) return dir * r;
+            }
+            return dir * FolderNode.NAME_ORDER.compare(name(a), name(b));
+        };
+        if (c.isSizeColumn()) {
+            rows.sort(order); // folders and files ranked together, so the largest come first
+            return;
+        }
         Comparator<Object> foldersFirst = Comparator.comparingInt(o -> o instanceof FolderNode ? 0 : 1);
         rows.sort(foldersFirst.thenComparing(order));
     }
 
+    /** The bytes of a row: everything below a folder (what is shown of it), or the file's size. */
+    long size(Object row) {
+        return row instanceof FolderNode f ? f.totalSize(shown) : ((FileEntry) row).current().sizeOrZero();
+    }
+
+    /** The share of the shown folder's bytes a row takes, between 0 and 1. */
+    double share(Object row) {
+        if (folder == null) return 0;
+        long total = folder.totalSize(shown);
+        return total <= 0 ? 0 : (double) size(row) / total;
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static int compareValues(Object a, Object b) {
-        if (a == null && b == null) return 0;
-        if (a == null) return 1; // unknown values last
-        if (b == null) return -1;
         if (a instanceof String sa && b instanceof String sb) return FolderNode.NAME_ORDER.compare(sa, sb);
         return ((Comparable) a).compareTo(b);
     }
@@ -150,7 +185,9 @@ final class DetailsTableModel extends AbstractTableModel {
         if (row instanceof FolderNode f) {
             return switch (c) {
                 case NAME -> f.name();
-                case SIZE, SIZE_1, SIZE_2 -> f.totalSize(shown);
+                case SIZE, SHARE -> f.totalSize(shown);
+                case SIZE_1 -> f.sideSize(shown, false); // null when the folder is new: sorted last
+                case SIZE_2 -> f.sideSize(shown, true);
                 case ITEMS -> (long) f.totalFiles(shown);
                 case CHANGE -> changeSortKey(f);
                 case MODIFIED, MODIFIED_1, MODIFIED_2 -> folderModified(f, c);
@@ -164,6 +201,7 @@ final class DetailsTableModel extends AbstractTableModel {
             case SIZE -> e.current().size();
             case SIZE_1 -> e.first() == null ? null : e.first().size();
             case SIZE_2 -> e.second() == null ? null : e.second().size();
+            case SHARE -> e.current().size(); // unknown sizes last, like the Size column
             case MODIFIED -> e.current().modified();
             case MODIFIED_1 -> e.first() == null ? null : e.first().modified();
             case MODIFIED_2 -> e.second() == null ? null : e.second().modified();
@@ -205,6 +243,10 @@ final class DetailsTableModel extends AbstractTableModel {
     public Object getValueAt(int rowIndex, int columnIndex) {
         Object row = rows.get(rowIndex);
         Column c = columns.get(columnIndex);
+        if (c == Column.SHARE) {
+            boolean unknown = row instanceof FileEntry e && e.current().size() == null;
+            return unknown ? "" : SizeBars.percent(share(row)); // blank like its Size cell
+        }
         if (row instanceof FolderNode f) return folderText(f, c);
         return fileText((FileEntry) row, c);
     }
@@ -214,6 +256,10 @@ final class DetailsTableModel extends AbstractTableModel {
             case NAME -> f.name();
             case TYPE -> "File folder";
             case SIZE -> Formats.size(f.totalSize(shown));
+            case SIZE_1, SIZE_2 -> {
+                Long size = f.sideSize(shown, c == Column.SIZE_2);
+                yield size == null ? "" : Formats.size(size);
+            }
             case ITEMS -> Formats.count(f.totalFiles(shown));
             case CHANGE -> changeSummary(f);
             case MODIFIED, MODIFIED_1, MODIFIED_2 -> {
@@ -257,6 +303,7 @@ final class DetailsTableModel extends AbstractTableModel {
             case SIZE -> sizeText(e.current());
             case SIZE_1 -> sizeText(e.first());
             case SIZE_2 -> sizeText(e.second());
+            case SHARE -> "";
             case MODIFIED -> timeText(e.current());
             case MODIFIED_1 -> timeText(e.first());
             case MODIFIED_2 -> timeText(e.second());

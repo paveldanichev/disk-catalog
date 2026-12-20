@@ -6,6 +6,7 @@ import com.pd.diskcatalog.model.CatalogTree;
 import com.pd.diskcatalog.model.DiffStatus;
 import com.pd.diskcatalog.model.ModifiedCriterion;
 import com.pd.diskcatalog.model.NameSearch;
+import com.pd.diskcatalog.model.SizeRanking;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -14,6 +15,7 @@ import javax.swing.Box;
 import javax.swing.ButtonGroup;
 import javax.swing.ButtonModel;
 import javax.swing.Icon;
+import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
@@ -84,7 +86,7 @@ public final class MainFrame extends JFrame {
     private static final String APP_NAME = "Disk Catalog";
     private static final String PREF_OPEN_DIR = "open.dir";
     private static final String EMPTY_HINT =
-            "Open a catalog (Ctrl+O), create one (Ctrl+N), or compare two catalogs (Ctrl+D). You can also drop CSV files here.";
+            "Open a catalog (Ctrl+O), create one (Ctrl+N), or compare two catalogs (Ctrl+D). You can also drop CSV files or a folder here.";
     private static final int MAX_TAB_TITLE = 40;
     private static final String EMPTY_CARD = "empty";
     private static final String TABS_CARD = "tabs";
@@ -133,7 +135,7 @@ public final class MainFrame extends JFrame {
     private final Action findAction = action("Find…", "Find files and folders by name in the selected tab (Ctrl+F)",
             KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), new SearchIcon(), e -> showFind());
     private final Action resultsAction = action("Search Results", "Show or hide the search results (F7)",
-            KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), null, e -> showResults(!this.resultsPane.isVisible()));
+            KeyStroke.getKeyStroke(KeyEvent.VK_F7, 0), null, e -> showResults(!this.resultsShown));
     private final Action exitAction = action("Exit", null, null, null, e -> dispose());
     private final Action backAction = action("Back", "Back (Alt+Left)",
             KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.ALT_DOWN_MASK), new ArrowIcon(ArrowIcon.LEFT),
@@ -151,25 +153,49 @@ public final class MainFrame extends JFrame {
         @Override
         public void tabUpdated(CatalogTab tab) {
             if (tab != view()) return;
+            if (transientStatus) updateCatalogStatus(); // a message about the step before
             updateNavActions();
+            updateTreemapToggle();
             folderStatus.setText(tab.folderStatusText());
         }
 
         @Override
         public void message(CatalogTab tab, String text) {
-            if (tab == view()) catalogStatus.setText(text);
+            if (tab == view()) showTransientStatus(text);
         }
     };
     private final TransferHandler dropHandler = createDropHandler();
     /** The explorer shown, empty, when no tab is open. */
     private final CatalogTab emptyView = new CatalogTab(host, backAction, forwardAction, upAction, EMPTY_HINT);
     private final SearchResultsPane resultsPane = new SearchResultsPane(this::reveal, () -> showResults(false));
+    private final LargestItemsPane largestPane = new LargestItemsPane(this::reveal, this::rankCurrentFolder,
+            () -> showLargest(false));
     private final JSplitPane mainSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
-    private boolean resultsPlaced;
+    /** Below the tabs: the search results, the largest items, or both side by side. */
+    private final JPanel bottom = new JPanel(new BorderLayout());
+    private final JSplitPane bottomSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
+    private boolean resultsShown;
+    private boolean largestShown;
+    /** Where the divider above the bottom panes was when they were last hidden; 0 before. */
+    private int bottomDivider;
+    /** Whether the Largest Items pane is shown; shared by the toolbar button and the menu item. */
+    private final JToggleButton.ToggleButtonModel largestModel = new JToggleButton.ToggleButtonModel();
+    private final JToggleButton largestButton = new JToggleButton("Largest Items", new BarsIcon());
+    private final JCheckBoxMenuItem largestItem = new JCheckBoxMenuItem("Largest Items", new BarsIcon());
+    private boolean updatingLargest;
+    private boolean bottomSplitPlaced;
     private FindDialog findDialog;
+    /** Whether the selected tab shows the treemap; shared by the toolbar button and the menu item. */
+    private final JToggleButton.ToggleButtonModel treemapModel = new JToggleButton.ToggleButtonModel();
+    private final JToggleButton treemapButton = new JToggleButton("Treemap", new TreemapIcon());
+    private final JCheckBoxMenuItem treemapItem = new JCheckBoxMenuItem("Treemap", new TreemapIcon());
+    private boolean updatingTreemap;
+    /** Whether the status bar shows a message about one step, to be replaced at the next one. */
+    private boolean transientStatus;
 
     public MainFrame() {
         super(APP_NAME);
+        freeF8();
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         setIconImages(List.of(appIcon(16), appIcon(32), appIcon(48)));
 
@@ -181,6 +207,26 @@ public final class MainFrame extends JFrame {
             });
             toggleModels.put(s, m);
         }
+        treemapModel.addItemListener(e -> {
+            CatalogTab tab = active();
+            if (!updatingTreemap && tab != null) tab.setTreemapShown(treemapModel.isSelected());
+        });
+        treemapButton.setModel(treemapModel);
+        treemapButton.setFocusable(false);
+        treemapButton.setToolTipText("Show the folder as a treemap, where the largest files are the largest"
+                + " areas (Ctrl+T)");
+        treemapItem.setModel(treemapModel);
+        treemapItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, InputEvent.CTRL_DOWN_MASK));
+        largestModel.addItemListener(e -> {
+            if (updatingLargest) return;
+            if (largestModel.isSelected()) rankCurrentFolder();
+            else showLargest(false);
+        });
+        largestButton.setModel(largestModel);
+        largestButton.setFocusable(false);
+        largestButton.setToolTipText("Show or hide the largest files and folders below the current folder (F8)");
+        largestItem.setModel(largestModel);
+        largestItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0));
 
         setJMenuBar(createMenuBar());
         getContentPane().add(createToolBar(), BorderLayout.NORTH);
@@ -231,6 +277,9 @@ public final class MainFrame extends JFrame {
         view.add(forwardAction);
         view.add(upAction);
         view.addSeparator();
+        view.add(treemapItem);
+        view.add(largestItem);
+        view.addSeparator();
         JLabel showLabel = new JLabel("  Comparison shows:");
         showLabel.setFont(showLabel.getFont().deriveFont(Font.BOLD));
         view.add(showLabel);
@@ -273,6 +322,21 @@ public final class MainFrame extends JFrame {
         return bar;
     }
 
+    /**
+     * Frees F8 for the Largest Items toggle. Swing's tables take F8 to move the focus to their
+     * header, and its split panes to start resizing with the arrow keys; both bindings are looked
+     * up before the menu shortcuts, so F8 would never reach the menu. Those rarely used keys are
+     * dropped from the look and feel's key maps, which every table and split pane shares.
+     */
+    static void freeF8() {
+        KeyStroke f8 = KeyStroke.getKeyStroke(KeyEvent.VK_F8, 0);
+        for (Object key : new ArrayList<>(UIManager.getLookAndFeelDefaults().keySet())) {
+            if (key instanceof String name && name.contains("InputMap") && UIManager.get(name) instanceof InputMap map) {
+                map.remove(f8);
+            }
+        }
+    }
+
     /** The diff toggles in the order they are shown. */
     private static List<DiffStatus> toggleOrder() {
         return List.of(DiffStatus.REMOVED, DiffStatus.ADDED, DiffStatus.MODIFIED, DiffStatus.UNCHANGED);
@@ -281,12 +345,15 @@ public final class MainFrame extends JFrame {
     private JToolBar createToolBar() {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
+        bar.setLayout(new WrapLayout()); // a second row when the window is too narrow for one
         bar.setRollover(true);
         bar.add(toolButton(openAction));
         bar.add(toolButton(createAction));
         bar.add(toolButton(compareAction));
         bar.addSeparator();
         bar.add(toolButton(findAction));
+        bar.add(largestButton);
+        bar.add(treemapButton);
         bar.addSeparator(new Dimension(18, 0));
 
         JLabel show = new JLabel("Show: ");
@@ -366,17 +433,61 @@ public final class MainFrame extends JFrame {
         return center;
     }
 
-    /** The tabs above the search results pane, which is hidden until a search is made. */
+    /**
+     * The tabs above the bottom panes (search results, largest items), which are hidden until a
+     * search or a ranking is made.
+     */
     private JSplitPane createMainSplit() {
         mainSplit.setTopComponent(createCenter());
-        mainSplit.setBottomComponent(resultsPane);
+        mainSplit.setBottomComponent(bottom);
         mainSplit.setResizeWeight(1);
         mainSplit.setContinuousLayout(true);
         mainSplit.setBorder(BorderFactory.createEmptyBorder());
         mainSplit.setDividerSize(6);
-        resultsPane.setVisible(false);
+        bottomSplit.setResizeWeight(0.5);
+        bottomSplit.setContinuousLayout(true);
+        bottomSplit.setBorder(BorderFactory.createEmptyBorder());
+        bottomSplit.setDividerSize(6);
+        bottom.setVisible(false);
+        // A smaller window takes the height from the bottom panes too once the tabs are down to
+        // this, rather than squeezing the explorer to nothing. Both fit in the smallest window.
+        center.setMinimumSize(new Dimension(0, 160));
+        bottom.setMinimumSize(new Dimension(0, 80));
         resultsPane.setTransferHandler(dropHandler);
+        largestPane.setTransferHandler(dropHandler);
         return mainSplit;
+    }
+
+    /** Puts the bottom panes that are shown below the tabs, side by side when both are. */
+    private void updateBottom() {
+        bottom.removeAll();
+        if (resultsShown && largestShown) {
+            bottomSplit.setLeftComponent(resultsPane);
+            bottomSplit.setRightComponent(largestPane);
+            bottom.add(bottomSplit, BorderLayout.CENTER);
+        } else if (resultsShown) {
+            bottom.add(resultsPane, BorderLayout.CENTER);
+        } else if (largestShown) {
+            bottom.add(largestPane, BorderLayout.CENTER);
+        }
+        boolean any = resultsShown || largestShown;
+        boolean wasShown = bottom.isVisible();
+        // A hidden bottom pane leaves the divider at the very bottom: remember where it was, and
+        // put it back when a pane is shown again, else that pane would get no height.
+        if (wasShown && !any) bottomDivider = mainSplit.getDividerLocation();
+        bottom.setVisible(any);
+        if (any && !wasShown) {
+            int height = mainSplit.getHeight();
+            int location = bottomDivider > 0 ? bottomDivider : height - 260;
+            mainSplit.setDividerLocation(Math.max(150, Math.min(location, height - 120)));
+        }
+        mainSplit.revalidate();
+        bottom.revalidate();
+        bottom.repaint();
+        if (resultsShown && largestShown && !bottomSplitPlaced) {
+            bottomSplitPlaced = true;
+            java.awt.EventQueue.invokeLater(() -> bottomSplit.setDividerLocation(0.4));
+        }
     }
 
     private void maybeTabPopup(MouseEvent e) {
@@ -468,6 +579,9 @@ public final class MainFrame extends JFrame {
         }
         for (JComponent c : diffControls) c.setEnabled(cmp);
         findAction.setEnabled(tab != null);
+        largestButton.setEnabled(tab != null);
+        largestItem.setEnabled(tab != null);
+        updateTreemapToggle();
         updateCloseActions();
         setTitle(cat == null ? APP_NAME : cat.root().name() + " — " + APP_NAME);
         updateBaseButtons();
@@ -485,6 +599,7 @@ public final class MainFrame extends JFrame {
     /** Shows a loaded catalog or comparison in target, or in a new tab when target is null. */
     private void showCatalog(CatalogTree tree, List<Path> sources, CatalogTab target) {
         CatalogTab tab = target;
+        boolean reranked = false;
         if (tab == null) {
             CatalogTab created = new CatalogTab(host, backAction, forwardAction, upAction, "");
             created.setDropHandler(dropHandler);
@@ -494,12 +609,14 @@ public final class MainFrame extends JFrame {
             tab = created;
         } else {
             resultsPane.forget(tab); // its hits belong to the catalog read before
+            reranked = largestPane.forget(tab);
             Set<DiffStatus> shown = tab.shown();
             tab.setCatalog(tree, sources, shown != null ? shown : shownToggles());
         }
         updateTabHeader(tab);
         if (tabs.getSelectedComponent() == tab) tabSelected();
         else tabs.setSelectedComponent(tab); // tabSelected() follows
+        if (reranked) largestFollow(); // the largest items of the catalog read again
         tab.focusTable();
         if (!tree.warnings().isEmpty()) {
             List<String> w = tree.warnings();
@@ -544,20 +661,25 @@ public final class MainFrame extends JFrame {
         if (i < 0) return;
         tabs.removeTabAt(i);
         resultsPane.forget(tab);
+        boolean ranked = largestPane.forget(tab);
         tab.release();
         tabSelected();
+        if (ranked) largestFollow();
     }
 
     /** Closes every tab but keep (all of them when keep is null). */
     private void closeAllTabs(CatalogTab keep) {
+        boolean ranked = false;
         for (int i = tabs.getTabCount() - 1; i >= 0; i--) {
             CatalogTab tab = (CatalogTab) tabs.getComponentAt(i);
             if (tab == keep) continue;
             tabs.removeTabAt(i);
             resultsPane.forget(tab);
+            ranked |= largestPane.forget(tab);
             tab.release();
         }
         tabSelected();
+        if (ranked) largestFollow();
     }
 
     /** The open tab of a single catalog read from csv, or null. */
@@ -621,7 +743,12 @@ public final class MainFrame extends JFrame {
     }
 
     private void createCatalog() {
-        CatalogJob job = CreateCatalogDialog.show(this, prefs);
+        createCatalog(null);
+    }
+
+    /** Asks how to catalog a folder (the one given, else the last one used), then runs it. */
+    private void createCatalog(Path root) {
+        CatalogJob job = CreateCatalogDialog.show(this, prefs, root);
         if (job == null) return;
         CatalogProgressDialog.run(this, job, this::openCatalog);
     }
@@ -697,6 +824,7 @@ public final class MainFrame extends JFrame {
         CatalogTab tab = active();
         if (tab == null || !tab.isComparison()) return;
         tab.setShown(shownToggles());
+        largestPane.rerank(tab); // its items follow the changes shown
         updateCatalogStatus();
     }
 
@@ -711,6 +839,7 @@ public final class MainFrame extends JFrame {
             cat.setCriterion(criterion);
             updateToggleCounts();
             tab.refilter();
+            largestPane.rerank(tab);
             updateCatalogStatus();
         } finally {
             setCursor(Cursor.getDefaultCursor());
@@ -814,13 +943,53 @@ public final class MainFrame extends JFrame {
     }
 
     private void showResults(boolean show) {
-        resultsPane.setVisible(show);
-        if (show && !resultsPlaced) {
-            mainSplit.setDividerLocation(Math.max(150, mainSplit.getHeight() - 240));
-            resultsPlaced = true;
-        }
-        mainSplit.revalidate();
+        resultsShown = show;
+        updateBottom();
         if (!show) view().focusTable();
+    }
+
+    private void showLargest(boolean show) {
+        largestShown = show;
+        updatingLargest = true;
+        try {
+            largestModel.setSelected(show); // the toggle follows the pane's ×, too
+        } finally {
+            updatingLargest = false;
+        }
+        updateBottom();
+        if (!show) view().focusTable();
+    }
+
+    /**
+     * Lists the largest files and folders below the current folder of the selected tab, and shows
+     * them (the toggle, or the pane's Current Folder button).
+     */
+    private void rankCurrentFolder() {
+        CatalogTab tab = active();
+        if (tab == null || tab.catalog() == null || tab.currentFolder() == null) {
+            showLargest(largestShown);
+            return;
+        }
+        Cursor wait = Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR);
+        setCursor(wait);
+        try {
+            var result = SizeRanking.of(tab.currentFolder(), tab.shown(), largestPane.limit());
+            largestPane.show(new LargestItemsPane.Ranking(tab, tab.catalog(),
+                    tab.shown() == null ? null : EnumSet.copyOf(tab.shown()), result));
+        } finally {
+            setCursor(busy ? wait : Cursor.getDefaultCursor());
+        }
+        showLargest(true);
+    }
+
+    /**
+     * After the tab of the largest items was closed or read again: lists those of the selected
+     * tab's folder instead, or hides the pane when no tab is left.
+     */
+    private void largestFollow() {
+        if (!largestShown) return;
+        if (active() != null) rankCurrentFolder();
+        else showLargest(false);
     }
 
     /** Shows a search hit in the explorer of the tab it was found in. */
@@ -829,11 +998,24 @@ public final class MainFrame extends JFrame {
         if (tabs.getSelectedComponent() != tab) tabs.setSelectedComponent(tab);
         if (!tab.reveal(hit)) {
             Toolkit.getDefaultToolkit().beep();
-            catalogStatus.setText("\"" + hit.name() + "\" is not shown with the changes chosen in the toolbar");
+            showTransientStatus("\"" + hit.name() + "\" is not shown with the changes chosen in the toolbar");
         }
     }
 
     // ================================================================ status bar
+
+    /** Brings the Treemap toggle in line with the selected tab. */
+    private void updateTreemapToggle() {
+        CatalogTab tab = active();
+        updatingTreemap = true;
+        try {
+            treemapModel.setSelected(tab != null && tab.isTreemapShown());
+        } finally {
+            updatingTreemap = false;
+        }
+        treemapButton.setEnabled(tab != null);
+        treemapItem.setEnabled(tab != null);
+    }
 
     private void updateNavActions() {
         CatalogTab v = view();
@@ -842,7 +1024,15 @@ public final class MainFrame extends JFrame {
         upAction.setEnabled(v.canGoUp());
     }
 
+    /** A message in the status bar until the next step in the tab (navigating, selecting). */
+    private void showTransientStatus(String text) {
+        unreadableLink.setVisible(false);
+        catalogStatus.setText(text);
+        transientStatus = true;
+    }
+
     private void updateCatalogStatus() {
+        transientStatus = false;
         unreadableLink.setVisible(false);
         CatalogTree catalog = catalog();
         if (catalog == null) {
@@ -903,7 +1093,7 @@ public final class MainFrame extends JFrame {
 
     // ================================================================ drag and drop, about
 
-    /** Dropping one CSV opens it in a tab; dropping two compares them. */
+    /** Dropping one CSV opens it in a tab, two compares them, and a folder offers to catalog it. */
     private TransferHandler createDropHandler() {
         return new TransferHandler() {
             @Override
@@ -917,14 +1107,21 @@ public final class MainFrame extends JFrame {
                 try {
                     @SuppressWarnings("unchecked")
                     List<File> files = (List<File>) support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
-                    if (files.size() == 1) {
+                    boolean folders = files.stream().anyMatch(File::isDirectory);
+                    if (files.size() == 1 && folders) {
+                        // A folder: offer to catalog it.
+                        java.awt.EventQueue.invokeLater(() -> createCatalog(files.get(0).toPath()));
+                    } else if (files.isEmpty() || files.size() > 2 || folders) {
+                        java.awt.EventQueue.invokeLater(() -> JOptionPane.showMessageDialog(MainFrame.this,
+                                "Drop one catalog CSV to open it, two to compare them, or one folder to create a"
+                                        + " catalog of it.", APP_NAME, JOptionPane.INFORMATION_MESSAGE));
+                        return false;
+                    } else if (files.size() == 1) {
                         openCatalog(files.get(0).toPath());
                     } else if (files.size() == 2) {
                         List<File> sorted = new ArrayList<>(files);
                         sorted.sort(java.util.Comparator.comparingLong(File::lastModified));
                         java.awt.EventQueue.invokeLater(() -> compare(sorted.get(0).toPath(), sorted.get(1).toPath()));
-                    } else {
-                        return false;
                     }
                     return true;
                 } catch (Exception e) {
@@ -1045,6 +1242,71 @@ public final class MainFrame extends JFrame {
                 g2.drawOval(2, 2, 9, 9);
                 g2.setStroke(new java.awt.BasicStroke(2.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
                 g2.drawLine(10, 10, 14, 14);
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+    }
+
+    /** Nested coloured rectangles: the Treemap icon. */
+    private static final class TreemapIcon implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.translate(x, y);
+                boolean enabled = c == null || c.isEnabled();
+                int[][] rects = {{1, 2, 8, 12}, {9, 2, 6, 7}, {9, 9, 3, 5}, {12, 9, 3, 5}};
+                Color[] colors = {new Color(0x66BB6A), new Color(0xEF5350), new Color(0x42A5F5), new Color(0xFFB74D)};
+                for (int i = 0; i < rects.length; i++) {
+                    int[] r = rects[i];
+                    g2.setColor(enabled ? colors[i] : new Color(0xCFD8DC));
+                    g2.fillRect(r[0], r[1], r[2], r[3]);
+                    g2.setColor(enabled ? new Color(0x37474F) : new Color(0xB0BEC5));
+                    g2.drawRect(r[0], r[1], r[2] - 1, r[3] - 1);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+    }
+
+    /** Horizontal bars, longest first: the Largest Items icon. */
+    private static final class BarsIcon implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.translate(x, y);
+                boolean enabled = c == null || c.isEnabled();
+                int[] lengths = {13, 9, 6};
+                Color[] colors = {new Color(0xE57373), new Color(0xFFB74D), new Color(0x64B5F6)};
+                for (int i = 0; i < lengths.length; i++) {
+                    g2.setColor(enabled ? colors[i] : new Color(0xCFD8DC));
+                    g2.fillRect(1, 2 + i * 5, lengths[i], 3);
+                }
+                g2.setColor(enabled ? new Color(0x546E7A) : new Color(0xB0BEC5));
+                g2.drawLine(0, 1, 0, 14);
             } finally {
                 g2.dispose();
             }

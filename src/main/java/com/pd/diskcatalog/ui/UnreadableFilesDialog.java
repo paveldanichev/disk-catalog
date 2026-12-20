@@ -102,7 +102,7 @@ final class UnreadableFilesDialog extends JDialog {
         getContentPane().add(center, BorderLayout.CENTER);
         getContentPane().add(buttons, BorderLayout.SOUTH);
         pack();
-        setLocationRelativeTo(owner);
+        Screens.placeRelativeTo(this, owner);
     }
 
     private void showSelected() {

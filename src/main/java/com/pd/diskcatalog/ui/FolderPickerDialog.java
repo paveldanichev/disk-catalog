@@ -108,7 +108,7 @@ final class FolderPickerDialog extends JDialog {
         getContentPane().add(center, BorderLayout.CENTER);
         getContentPane().add(buttons, BorderLayout.SOUTH);
         pack();
-        setLocationRelativeTo(owner);
+        Screens.placeRelativeTo(this, owner);
     }
 
     private FolderNode selected() {
@@ -151,6 +151,8 @@ final class FolderPickerDialog extends JDialog {
             protected void done() {
                 owner.setCursor(Cursor.getDefaultCursor());
                 parent.setEnabled(true);
+                // The dialog that asked may have been closed while the catalog was read.
+                if (!owner.isDisplayable() || !parent.isShowing()) return;
                 CatalogSource s;
                 try {
                     s = get();

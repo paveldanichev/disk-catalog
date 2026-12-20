@@ -90,6 +90,42 @@ final class CatalogTab extends JPanel {
     private final HintTable table = new HintTable(tableModel);
     private final JTextField addressField = new JTextField();
     private final Action upAction;
+    private static final String DETAILS_CARD = "details";
+    private static final String TREEMAP_CARD = "treemap";
+    private final java.awt.CardLayout viewCards = new java.awt.CardLayout();
+    private final JPanel viewPanel = new JPanel(viewCards);
+    private final TreemapPanel treemap = new TreemapPanel(new TreemapPanel.Navigator() {
+        @Override
+        public void open(FolderNode folder) {
+            navigateTo(folder, true);
+        }
+
+        @Override
+        public void showInDetails(FolderNode folder, FileEntry file) {
+            setTreemapShown(false);
+            if (file != null) {
+                revealFile(file);
+            } else if (folder != null) {
+                if (folder.parent() != null) navigateTo(folder.parent(), true);
+                selectRow(folder);
+                table.requestFocusInWindow();
+            }
+        }
+
+        @Override
+        public void selected(Object item) {
+            selectingFromMap = true;
+            try {
+                if (item != null && tableModel.indexOf(item) >= 0) selectRow(item);
+                else table.clearSelection();
+            } finally {
+                selectingFromMap = false;
+            }
+        }
+    });
+    private boolean treemapShown;
+    /** Whether the table's selection is being set from the treemap (which already marks the item). */
+    private boolean selectingFromMap;
 
     CatalogTab(Host host, Action backAction, Action forwardAction, Action upAction, String emptyHint) {
         super(new BorderLayout());
@@ -130,6 +166,7 @@ final class CatalogTab extends JPanel {
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         tree.setCellRenderer(new FolderRenderer());
         tree.setRowHeight(0);
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(tree);
         tree.addTreeSelectionListener(e -> {
             if (navigating) return;
             TreePath p = e.getNewLeadSelectionPath();
@@ -175,7 +212,10 @@ final class CatalogTab extends JPanel {
             }
         });
         table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) host.tabUpdated(this);
+            if (e.getValueIsAdjusting()) return;
+            // The treemap marks what is selected here; not while it is the one selecting.
+            if (!selectingFromMap) treemap.highlight(selectedRow());
+            host.tabUpdated(this);
         });
         table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openRow");
@@ -195,7 +235,10 @@ final class CatalogTab extends JPanel {
         JScrollPane tableScroll = new JScrollPane(table);
         tableScroll.setBorder(BorderFactory.createEmptyBorder());
         tableScroll.getViewport().setBackground(table.getBackground());
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, treeScroll, tableScroll);
+        treemap.bindKey(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "up", upAction);
+        viewPanel.add(tableScroll, DETAILS_CARD);
+        viewPanel.add(treemap, TREEMAP_CARD);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, treeScroll, viewPanel);
         split.setDividerLocation(300);
         split.setResizeWeight(0.2);
         split.setContinuousLayout(true);
@@ -260,7 +303,7 @@ final class CatalogTab extends JPanel {
         treeModel = new FolderTreeModel();
         treeModel.setRoot(tree.root(), shown);
         this.tree.setModel(treeModel);
-        table.setHint(cmp ? "Nothing in this folder has the changes chosen in the toolbar." : "This folder is empty.");
+        updateHint();
         navigateTo(tree.root(), false);
         this.tree.expandRow(0);
     }
@@ -274,6 +317,21 @@ final class CatalogTab extends JPanel {
         treeModel = new FolderTreeModel();
         tree.setModel(treeModel);
         tableModel.setFolder(null, null);
+        treemap.clear();
+    }
+
+    /** Whether the treemap is shown in place of the Details table. */
+    boolean isTreemapShown() {
+        return treemapShown;
+    }
+
+    /** Shows the treemap or the Details table on the right. */
+    void setTreemapShown(boolean show) {
+        if (show == treemapShown) return;
+        treemapShown = show;
+        viewCards.show(viewPanel, show ? TREEMAP_CARD : DETAILS_CARD);
+        focusTable();
+        host.tabUpdated(this);
     }
 
     /** Shows only the given changes of the comparison, keeping expanded folders and the selection. */
@@ -316,6 +374,11 @@ final class CatalogTab extends JPanel {
         return current != null && !current.isRoot();
     }
 
+    /** The folder shown, or null without a catalog. */
+    FolderNode currentFolder() {
+        return current;
+    }
+
     private boolean isShownWithAncestors(FolderNode node) {
         for (FolderNode n = node; n != null; n = n.parent()) if (!treeModel.isShown(n)) return false;
         return true;
@@ -342,10 +405,35 @@ final class CatalogTab extends JPanel {
         }
         Object selected = sameFolder ? selectedRow() : null;
         tableModel.setFolder(target, shown);
+        treemap.setFolder(target, shown, isComparison());
+        updateHint();
         if (selected != null) selectRow(selected);
         else if (tableModel.getRowCount() > 0) table.scrollRectToVisible(new Rectangle(0, 0, 1, 1));
         updateAddress();
         host.tabUpdated(this);
+    }
+
+    /**
+     * What the empty table says: in a comparison, that nothing differs at all, or how many files
+     * of the folder the toolbar toggles hide.
+     */
+    private void updateHint() {
+        if (catalog == null || current == null) return;
+        if (!isComparison()) {
+            table.setHint("This folder is empty.");
+            return;
+        }
+        FolderNode root = catalog.root();
+        int hidden = current.totalFiles() - current.totalFiles(shown);
+        if (!root.hasChanges() && root.totalFiles() > 0) {
+            table.setHint("The two catalogs are the same: all " + Formats.plural(root.totalFiles(), "file is",
+                    "files are") + " unchanged. Turn on Unchanged in the toolbar to see them.");
+        } else if (hidden > 0) {
+            table.setHint("Nothing in this folder has the changes chosen in the toolbar ("
+                    + Formats.plural(hidden, "file", "files") + " hidden).");
+        } else {
+            table.setHint("Nothing in this folder has the changes chosen in the toolbar.");
+        }
     }
 
     void goBack() {
@@ -371,7 +459,8 @@ final class CatalogTab extends JPanel {
     void revealFile(FileEntry file) {
         navigateTo(file.folder(), true);
         selectRow(file);
-        table.requestFocusInWindow();
+        treemap.highlight(file);
+        focusTable();
     }
 
     /**
@@ -390,6 +479,7 @@ final class CatalogTab extends JPanel {
             if (!isShownWithAncestors(file.folder())) return false;
             navigateTo(file.folder(), true);
             selectRow(file);
+            treemap.highlight(file);
         }
         return true;
     }
@@ -405,7 +495,7 @@ final class CatalogTab extends JPanel {
             return;
         }
         navigateTo(node, true);
-        table.requestFocusInWindow();
+        focusTable(); // the treemap when it is shown
     }
 
     private void updateAddress() {
@@ -433,7 +523,8 @@ final class CatalogTab extends JPanel {
 
     /** Moves the keyboard focus to the table, e.g. when the tab is selected. */
     void focusTable() {
-        table.requestFocusInWindow();
+        if (treemapShown) treemap.focusMap();
+        else table.requestFocusInWindow();
     }
 
     // ================================================================ status
@@ -565,7 +656,15 @@ final class CatalogTab extends JPanel {
                 setIcon(Icons.folder(status));
                 setText(f.name());
                 String text = Icons.folderStatusText(status);
-                setToolTipText(text.isEmpty() || status == DiffStatus.UNCHANGED ? null : text);
+                long size = f.totalSize(shown);
+                String tip = Formats.size(size);
+                if (f.parent() != null) {
+                    long parentSize = f.parent().totalSize(shown);
+                    tip += ", " + SizeBars.percent(parentSize <= 0 ? 0 : (double) size / parentSize)
+                            + " of " + f.parent().name();
+                }
+                if (!text.isEmpty() && status != DiffStatus.UNCHANGED) tip += " — " + text;
+                setToolTipText(tip);
             }
             return this;
         }
@@ -574,6 +673,8 @@ final class CatalogTab extends JPanel {
     /** Icons, colours, alignment and tooltips of the Details table. */
     private final class DetailsRenderer extends DefaultTableCellRenderer {
         private final Font monospaced = new Font(Font.MONOSPACED, Font.PLAIN, 12);
+        /** The share drawn as a bar in the "% of folder" column; negative for no bar. */
+        private double bar = -1;
 
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value, boolean isSelected, boolean hasFocus,
@@ -584,6 +685,13 @@ final class CatalogTab extends JPanel {
             boolean cmp = isComparison();
             setIcon(null);
             setToolTipText(null);
+            bar = -1;
+            if (c == DetailsTableModel.Column.SHARE) {
+                bar = tableModel.share(item);
+                FolderNode in = tableModel.folder();
+                setToolTipText(Formats.size(tableModel.size(item)) + " of " + Formats.size(in.totalSize(shown))
+                        + " in /" + in.path());
+            }
             setHorizontalAlignment(c.isRightAligned() ? RIGHT : LEFT);
             setFont(c == DetailsTableModel.Column.SHA256 || c == DetailsTableModel.Column.SHA256_1
                     || c == DetailsTableModel.Column.SHA256_2 ? monospaced : t.getFont());
@@ -637,6 +745,16 @@ final class CatalogTab extends JPanel {
             }
             setForeground(fg);
             return this;
+        }
+
+        /** Paints the share bar, if any, left of the right-aligned percentage. */
+        @Override
+        protected void paintComponent(Graphics g) {
+            if (bar < 0) {
+                super.paintComponent(g);
+                return;
+            }
+            SizeBars.paintLabelWithBar(g, this, bar);
         }
 
         /** Whether c shows a value that differs between the two catalogs. */

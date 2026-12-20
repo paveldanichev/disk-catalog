@@ -303,6 +303,22 @@ class CatalogDiffTest {
     }
 
     @Test
+    void sideSizesAreTheBytesOfEachCatalog() {
+        CatalogTree t = CatalogTree.compare("1.csv", FIRST, "2.csv", SECOND, ModifiedCriterion.HASH);
+        FolderNode root = t.root();
+
+        assertEquals(20L, root.sideSize(null, false));
+        assertEquals(23L, root.sideSize(null, true));
+        assertEquals(7L, t.folderAt("old").sideSize(null, false));
+        assertNull(t.folderAt("old").sideSize(null, true), "a removed folder has no second side");
+        assertNull(t.folderAt("docs/new").sideSize(null, false), "an added folder has no first side");
+        assertEquals(9L, t.folderAt("docs/new").sideSize(null, true));
+        assertNull(root.sideSize(EnumSet.of(ADDED), false), "only added files shown: none in the first");
+        assertEquals(9L, root.sideSize(EnumSet.of(ADDED), true));
+        assertEquals(7L, root.sideSize(EnumSet.of(MODIFIED), true), "content.txt and grown.txt, by hash");
+    }
+
+    @Test
     void setCriterionIsOnlyForComparisons() {
         CatalogTree single = CatalogTree.of("c", FIRST);
 
