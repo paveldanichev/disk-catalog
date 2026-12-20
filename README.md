@@ -43,25 +43,20 @@ Disk Catalog needs **Java 21 or newer**. If `java -version` in a terminal doesn'
 higher, install a free JDK such as [Eclipse Temurin](https://adoptium.net/) or
 [Microsoft Build of OpenJDK](https://learn.microsoft.com/java/openjdk/download).
 
-### 2. Get the app
+### 2. Download the app
 
-Build it from source with [Maven](https://maven.apache.org/download.cgi) 3.9 or newer:
+Download `disk-catalog-<version>.jar` from the
+[latest release](https://github.com/paveldanichev/disk-catalog/releases/latest). It is a single
+file that contains everything the app needs, so you can put it anywhere. Nothing is installed.
 
-```bash
-git clone https://github.com/paveldanichev/disk-catalog.git
-cd disk-catalog
-mvn clean package
-```
-
-This creates `target/disk-catalog-1.0.jar`, a single file that contains everything the app needs.
-You can copy it anywhere.
+Or [build it from source](#building-and-testing).
 
 ### 3. Start it
 
-Double-click `disk-catalog-1.0.jar`, or run:
+Double-click the jar, or run:
 
 ```bash
-java -jar target/disk-catalog-1.0.jar
+java -jar disk-catalog-1.0.jar
 ```
 
 The app was developed and tested on Windows. It is a standard Java Swing app, so it should also
@@ -193,12 +188,35 @@ The options can't be combined.
 
 ## Building and testing
 
+You need Java 21 and [Maven](https://maven.apache.org/download.cgi) 3.9 or newer:
+
 ```bash
+git clone https://github.com/paveldanichev/disk-catalog.git
+cd disk-catalog
 mvn clean package        # compile, run the tests and build target/disk-catalog-1.0.jar
 mvn test                 # run the tests only
 ```
 
 The project uses Java 21, [OpenCSV](https://opencsv.sourceforge.net/) and JUnit 5.
+
+GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)) builds and tests
+every push to `main` and every pull request. The jar it builds can be downloaded from the run's
+*Artifacts*.
+
+### Making a release
+
+1. Set the new version in `pom.xml` (`<version>1.1</version>`), and commit and push it to `main`.
+2. Tag that commit with the same version, prefixed with `v`, and push the tag:
+
+   ```bash
+   git tag v1.1
+   git push origin v1.1
+   ```
+
+The workflow builds and tests the tagged commit, then publishes a GitHub Release named
+*Disk Catalog 1.1*. The release has `disk-catalog-1.1.jar` attached and notes generated from the
+merged pull requests. If the tag doesn't match the version in `pom.xml`, the build fails and
+nothing is released.
 
 ## License
 
